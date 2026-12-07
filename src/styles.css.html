@@ -52,7 +52,8 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(260px,1fr) mi
 .sethead .meta{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
 .sethead .spacer{flex:1}
 .sethead button{padding:4px 8px;font-size:12px}
-.card{display:grid;grid-template-columns:22px 1fr auto;gap:4px 8px;align-items:center;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:6px;padding:6px 8px;cursor:grab;user-select:none;touch-action:none}
+.card{display:grid;grid-template-columns:22px 1fr auto;gap:4px 8px;align-items:center;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:6px;padding:6px 8px;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+body.ro .card{cursor:default;user-select:text;-webkit-user-select:text}
 .card:active{cursor:grabbing}
 .card .no{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;text-align:right}
 .card .tt{font-weight:600;min-width:0;overflow-wrap:anywhere}
@@ -156,7 +157,7 @@ dialog .row.left{justify-content:flex-start;align-items:center}
 .mtabs{display:none}
 #pdfOpen{margin-left:8px}
 /* Tablet hochkant und Handy: Reiter statt drei Spalten */
-body.narrow main{display:block;overflow:auto;padding:10px;-webkit-overflow-scrolling:touch}
+body.narrow main{display:block;overflow-y:auto;overflow-x:hidden;padding:10px;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y}
 body.narrow [data-pane]{display:none}
 body.narrow [data-pane].on{display:flex}
 body.narrow .col{min-height:0}
