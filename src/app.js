@@ -23,21 +23,21 @@ function ago(ts){const d=Math.floor((Date.now()-ts)/864e5);return d<=0?"heute":d
 function isSugg(s){return s&&s.src!=="setlist";}
 
 // ---------- Identität (nur auf diesem Gerät) ----------
-function loadMe(){
-  try{me.token=localStorage.getItem("db_token")||"";me.name=localStorage.getItem("db_name")||"";}catch(e){}
-  if(!me.token){me.token=uid("t")+Math.random().toString(36).slice(2,10);try{localStorage.setItem("db_token",me.token);}catch(e){}}
-  if(isAdmin&&!me.name) me.name="Ralf";
-}
-function setName(n){me.name=n;try{localStorage.setItem("db_name",n);}catch(e){} $("#meBtn").textContent="Ich: "+n;}
-function askName(){return new Promise(res=>{$("#nmIn").value=me.name||"";$("#nameDlg").showModal();
-  $("#nameForm").onsubmit=e=>{e.preventDefault();const v=$("#nmIn").value.trim();if(!v)return;setName(v);$("#nameDlg").close();res(true);};
-  $("#nmCancel").onclick=()=>{$("#nameDlg").close();res(!!me.name);};});}
-async function needName(){if(me.name) return true; return askName();}
+const APP_URL="https:\/\/script.google.com/macros/s/AKfycbyKl6w7HwpkeM6EG9OKNtV_PeJh3jKI9vujjekm_y8NNlM0GYAdizr25KGw19aV7_F3/exec";
+let canContribute=false,members=[];
+function getUrlToken(){return new Promise(res=>{let done=false;const fin=v=>{if(!done){done=true;res(String(v||"").replace(/[^A-Za-z0-9]/g,""));}};
+  try{google.script.url.getLocation(l=>fin(((l&&l.parameter)||{}).u));}catch(e){fin("");}setTimeout(()=>fin(""),4000);});}
+function needUser(){if(canContribute) return true; setStatus("Zum Vorschlagen und Abstimmen bitte deinen persönlichen Link von Ralf verwenden.",true); return false;}
 
 // ---------- Karten ----------
 function voteHTML(id){
-  const t=votes[id]||{u:0,d:0,up:[],down:[]},m=myVotes[id]||0;
-  return `<span class="votes"><button type="button" class="vote up" data-vote="1" data-id="${id}" aria-pressed="${m===1}" title="${esc(t.up.join(", ")||"Daumen hoch")}">👍 ${t.u}</button><button type="button" class="vote down" data-vote="-1" data-id="${id}" aria-pressed="${m===-1}" title="${esc(t.down.join(", ")||"Daumen runter")}">👎 ${t.d}</button></span>`;
+  const t=votes[id]||{u:0,d:0,up:[],down:[]},m=myVotes[id]||0,dis=canContribute?"":" disabled";
+  return `<span class="votes"><button type="button" class="vote up" data-vote="1" data-id="${id}" aria-pressed="${m===1}" aria-label="Daumen hoch"${dis}>👍 ${t.u}</button><button type="button" class="vote down" data-vote="-1" data-id="${id}" aria-pressed="${m===-1}" aria-label="Daumen runter"${dis}>👎 ${t.d}</button></span>`;
+}
+function votersHTML(id){
+  const t=votes[id]; if(!t||(!t.up.length&&!t.down.length)) return "";
+  const parts=[]; if(t.up.length) parts.push("👍 "+t.up.map(esc).join(", ")); if(t.down.length) parts.push("👎 "+t.down.map(esc).join(", "));
+  return `<div class="voters">${parts.join(" · ")}</div>`;
 }
 function cardHTML(id,no,inSet,inPool){
   const addBtn=inSet&&canWrite?`<button type="button" class="mini" data-prosit-after="${id}" title="Prosit direkt nach diesem Titel einfügen">+ Prosit</button>`:"";
@@ -52,7 +52,7 @@ function cardHTML(id,no,inSet,inPool){
   const sub=[s.lead?`<span class="lead">${esc(s.lead)}</span>`:"",s.a?`<span>${esc(s.a)}</span>`:"",s.note?`<span>${esc(s.note)}</span>`:"",isAdmin&&s.origin?`<span class="origin">aus: ${esc(s.origin)}</span>`:"",fmt].filter(Boolean).join("");
   const med=s.medley&&s.medley.length?`<details class="mdl" style="grid-column:2/4"><summary>Medley · ${s.medley.length} Titel</summary><ul class="medley">${s.medley.map(m=>`<li>${esc(m)}</li>`).join("")}</ul></details>`:"";
   const why=inPool&&s.comment?`<div class="why">${esc(s.comment)}</div>`:"";
-  const foot=inPool&&isSugg(s)?`<div class="foot"><span>${s.byName?"Vorschlag von "+esc(s.byName)+(s.at?" · "+ago(Number(s.at)):""):""}</span>${voteHTML(id)}</div>`:"";
+  const foot=inPool&&isSugg(s)?`<div class="foot"><span>${s.byName?"Vorschlag von "+esc(s.byName)+(s.at?" · "+ago(Number(s.at)):""):""}</span>${voteHTML(id)}</div>${votersHTML(id)}`:"";
   return `<div class="card ${esc(cls)}" data-id="${id}" tabindex="0"><span class="no">${no??""}</span><span class="tt">${esc(s.t)}</span><span class="right">${right}</span>${sub?`<div class="sub">${sub}</div>`:""}${med}${why}${foot}</div>`;
 }
 function matches(id){
@@ -83,7 +83,7 @@ function render(){
   $("#sets").innerHTML=layout.sets.map((st,i)=>{
     let n=0;const cards=st.ids.map(id=>{if(!isProsit(id))n++;return cardHTML(id,isProsit(id)?"":String(n).padStart(2,"0"),true);}).join("");
     total+=n;proz+=st.ids.length-n;
-    return `<div class="setbox"><div class="sethead"><input aria-label="Name von ${esc(st.name)}" data-set="${i}" value="${esc(st.name)}"${canWrite?"":" readonly"}><span class="meta">${n} Songs · ${st.ids.length-n} Prosit</span><span class="spacer"></span>${canWrite?`<button type="button" data-prosit-start="${i}">+ Prosit Anfang</button><button type="button" data-prosit-end="${i}">+ Prosit Ende</button>`:""}${canWrite&&layout.sets.length>1?`<button type="button" data-delset="${i}" title="Set entfernen – Songs wandern in den Wartebereich">Set entfernen</button>`:""}</div><div class="list ${st.ids.length?"":"empty"}" data-zone="set" data-set="${i}">${cards}</div></div>`;
+    return `<div class="setbox${narrow&&activeTab!=="set-"+i?" off":""}" data-setbox="${i}"><div class="sethead"><input aria-label="Name von ${esc(st.name)}" data-set="${i}" value="${esc(st.name)}"${canWrite?"":" readonly"}><span class="meta">${n} Songs · ${st.ids.length-n} Prosit</span><span class="spacer"></span>${canWrite?`<button type="button" data-prosit-start="${i}">+ Prosit Anfang</button><button type="button" data-prosit-end="${i}">+ Prosit Ende</button>`:""}${canWrite&&layout.sets.length>1?`<button type="button" data-delset="${i}" title="Set entfernen – Songs wandern in den Wartebereich">Set entfernen</button>`:""}</div><div class="list ${st.ids.length?"":"empty"}" data-zone="set" data-set="${i}">${cards}</div></div>`;
   }).join("");
   $("#setCount").textContent=`${total} Songs in ${layout.sets.length} Sets`;
   $("#wait").innerHTML=layout.wait.map(id=>cardHTML(id)).join("");$("#wait").classList.toggle("empty",layout.wait.length===0);
@@ -93,12 +93,45 @@ function render(){
   const nMp3=inSet.filter(id=>songs[id].mp3).length,nMidi=inSet.filter(id=>songs[id].midi).length,nNone=inSet.filter(id=>!songs[id].mp3&&!songs[id].midi).length;
   $("#stats").innerHTML=`<span>Setlist <b>${total}</b> Songs</span><span>davon neu <b>${neu}</b></span><span>MP3 <b>${nMp3}</b></span><span>MIDI <b>${nMidi}</b></span><span>ohne Format <b>${nNone}</b></span><span>Prosit <b>${proz}</b></span><span>Warten <b>${songCount(layout.wait)}</b></span><span>Vorschläge <b>${songCount(pids)}</b></span>`;
   document.body.classList.toggle("ro",!canWrite);
+  renderTabs(pids);
   if(canWrite&&window.Sortable) wireSortable();
+}
+// ---------- Schmale Bildschirme: Reiter ----------
+let narrow=false,activeTab="pool",lastXY=null,overTab=null;
+const mq=window.matchMedia("(max-width: 900px)");
+function setNarrow(){narrow=mq.matches;document.body.classList.toggle("narrow",narrow);if(layout)render();}
+if(mq.addEventListener) mq.addEventListener("change",setNarrow); else if(mq.addListener) mq.addListener(setNarrow);
+function renderTabs(pids){
+  if(activeTab.startsWith("set-")&&+activeTab.slice(4)>=layout.sets.length) activeTab="pool";
+  const tabs=[{k:"pool",l:"Vorschläge",n:songCount(pids)}].concat(layout.sets.map((st,i)=>({k:"set-"+i,l:st.name,n:songCount(st.ids)})),[{k:"wait",l:"Warten",n:songCount(layout.wait)}]);
+  $("#tabs").innerHTML=tabs.map(t=>`<button type="button" role="tab" data-tab="${t.k}" aria-selected="${t.k===activeTab}">${esc(t.l)} <small>${t.n}</small></button>`).join("");
+  const pane=activeTab.startsWith("set-")?"sets":activeTab;
+  document.querySelectorAll("[data-pane]").forEach(el=>el.classList.toggle("on",el.dataset.pane===pane));
+}
+$("#tabs").addEventListener("click",e=>{const b=e.target.closest("[data-tab]");if(!b)return;activeTab=b.dataset.tab;render();$("#main").scrollTop=0;});
+function tabAt(xy){if(!xy)return null;const el=document.elementFromPoint(xy[0],xy[1]);return el&&el.closest?el.closest("[data-tab]"):null;}
+function trackXY(x,y){lastXY=[x,y];if(!dragging||!narrow)return;const t=tabAt(lastXY);if(t!==overTab){if(overTab)overTab.classList.remove("drop");overTab=t;if(t)t.classList.add("drop");}}
+document.addEventListener("touchmove",e=>{const t=e.touches&&e.touches[0];if(t)trackXY(t.clientX,t.clientY);},{capture:true,passive:true});
+["pointermove","mousemove","dragover"].forEach(ev=>document.addEventListener(ev,e=>trackXY(e.clientX,e.clientY),{capture:true,passive:true}));
+function moveToTab(id,tab){
+  const ids=el=>[...el.querySelectorAll(":scope > .card")].map(c=>c.dataset.id);
+  const nl={sets:layout.sets.map((st,i)=>({name:st.name,ids:ids(document.querySelector(`.list[data-set="${i}"]`)).filter(x=>x!==id)})),pool:ids($("#pool")).filter(x=>x!==id),wait:ids($("#wait")).filter(x=>x!==id)};
+  if(isProsit(id)&&!tab.startsWith("set-")){collect();return;}
+  let label="";
+  if(tab==="pool"){nl.pool.unshift(id);label="Vorschläge";}
+  else if(tab==="wait"){nl.wait.unshift(id);label="Wartebereich";}
+  else{const i=+tab.slice(4);nl.sets[i].ids.push(id);label=nl.sets[i].name+" (am Ende)";}
+  layout=nl; render(); saveLayout(); setStatus("Verschoben nach "+label);
 }
 function wireSortable(){
   document.querySelectorAll(".list").forEach(el=>{
     sortables.push(Sortable.create(el,{group:"songs",animation:140,filter:"summary,input,button",preventOnFilter:false,
-      onStart(){dragging=true;},onEnd(){setTimeout(()=>{dragging=false;},80);collect();}}));
+      delay:350,delayOnTouchOnly:true,touchStartThreshold:6,fallbackTolerance:4,scroll:true,scrollSensitivity:70,bubbleScroll:true,
+      onStart(){dragging=true;overTab=null;document.body.classList.add("dragging");},
+      onEnd(evt){setTimeout(()=>{dragging=false;},80);document.body.classList.remove("dragging");
+        const t=narrow?tabAt(lastXY):null; if(overTab){overTab.classList.remove("drop");overTab=null;}
+        if(t){moveToTab(evt.item.dataset.id,t.dataset.tab);return;}
+        collect();}}));
   });
 }
 function collect(){
@@ -134,12 +167,16 @@ let pendingData=null,applied=false;
 function apply(d){
   isAdmin=!!d.admin; canWrite=isAdmin;
   songs=d.songs||{}; layout=d.layout; votes=d.votes||{}; myVotes=d.myVotes||{}; archive=d.archive||[]; mailTo=d.mailTo||""; 
-  $("#addSong").hidden=!canWrite;$("#addSet").hidden=!canWrite;$("#archBtn").hidden=!isAdmin;$("#suggBtn").hidden=false;updBpmBtn();
-  $("#meBtn").hidden=false; $("#meBtn").textContent=me.name?"Ich: "+me.name:"Namen eintragen";
+  me.name=d.me?d.me.name:""; canContribute=!!d.me; members=d.members||[];
+  $("#addSong").hidden=!canWrite;$("#addSet").hidden=!canWrite;$("#archBtn").hidden=!isAdmin;$("#memBtn").hidden=!isAdmin;$("#suggBtn").hidden=!canContribute;updBpmBtn();
+  $("#meBtn").hidden=!me.name; $("#meBtn").textContent="👤 "+me.name;
+  document.body.classList.toggle("admin",isAdmin); $("#moreBtn").hidden=!isAdmin;
   if(!isAdmin){
     $("#setHint").textContent="Aktuelle Setlist – nur Ansicht. Änderungen macht Ralf.";
-    $("#poolHint").textContent="Neue Songs über „+ Vorschlag einreichen“. Mit 👍 / 👎 abstimmen. Die Setlist selbst ändert nur Ralf.";
+    $("#poolHint").textContent=canContribute?"Neue Songs über „+ Vorschlag einreichen“. Mit 👍 / 👎 abstimmen. Die Setlist selbst ändert nur Ralf.":"Nur Ansicht. Zum Vorschlagen und Abstimmen deinen persönlichen Link von Ralf verwenden.";
   }
+  banner(!isAdmin&&!canContribute?(me.token?"Dieser persönliche Link ist nicht mehr gültig – bitte bei Ralf einen neuen holen. Bis dahin: nur Ansicht.":"Nur Ansicht – zum Vorschlagen und Abstimmen bitte deinen persönlichen Link von Ralf verwenden."):"");
+  if($("#memDlg").open) renderMembers();
   render(); if(!applied){applied=true;setStatus(isAdmin?"Admin-Modus":"");}
   if($("#archDlg").open) renderArchive();
 }
@@ -227,18 +264,18 @@ function openSugg(id){
   $("#sDel").hidden=!id; $("#sSave").textContent=id?"Speichern":"Einreichen"; $("#sMsg").textContent="";
   $("#sugg").showModal();
 }
-$("#suggBtn").onclick=async()=>{if(await needName()) openSugg(null);};
+$("#suggBtn").onclick=()=>{if(needUser()) openSugg(null);};
 $("#suggForm").addEventListener("submit",async e=>{
   e.preventDefault();
   const data={t:$("#sT").value.trim(),a:$("#sA").value.trim(),lead:$("#sL").value.trim(),comment:$("#sC").value.trim(),bpm:$("#sB").value.trim()};
   if(!data.t||!data.a||!data.comment) return;
   $("#sSave").disabled=true; $("#sMsg").textContent="Speichere …";
   try{
-    if(suggId) await api("editOwnSuggestion",me.token,suggId,data);
+    if(suggId) await api("editOwnSuggestion",ADMIN_KEY,me.token,suggId,data);
     else{
       if(!data.bpm){$("#sMsg").textContent="Suche BPM …";const b=await clientBpm(data.t,data.a);if(b){data.bpm=String(b);data.bpmSrc="Deezer";}}
       $("#sMsg").textContent="Speichere …";
-      await api("submitSuggestion",me.token,me.name,data);setStatus(data.bpmSrc?`Danke – eingereicht (BPM ${data.bpm} automatisch ermittelt)`:"Danke – Vorschlag eingereicht");
+      await api("submitSuggestion",ADMIN_KEY,me.token,data);setStatus(data.bpmSrc?`Danke – eingereicht (BPM ${data.bpm} automatisch ermittelt)`:"Danke – Vorschlag eingereicht");
     }
     $("#sugg").close(); await load(true);
   }catch(err){$("#sMsg").textContent=err.message;}
@@ -248,20 +285,20 @@ $("#sCancel").onclick=()=>$("#sugg").close();
 $("#sDel").onclick=async()=>{
   const b=$("#sDel"); if(b.dataset.c!=="1"){b.dataset.c="1";b.textContent="Wirklich löschen?";setTimeout(()=>{b.dataset.c="";b.textContent="Löschen";},4000);return;}
   b.dataset.c="";b.textContent="Löschen";
-  try{await api("deleteOwnSuggestion",me.token,suggId);$("#sugg").close();await load(true);setStatus("Vorschlag gelöscht");}catch(err){$("#sMsg").textContent=err.message;}
+  try{await api("deleteOwnSuggestion",ADMIN_KEY,me.token,suggId);$("#sugg").close();await load(true);setStatus("Vorschlag gelöscht");}catch(err){$("#sMsg").textContent=err.message;}
 };
-$("#meBtn").onclick=()=>askName();
+$("#meBtn").onclick=()=>setStatus("Du bist als „"+me.name+"“ angemeldet (persönlicher Link).");
 
 // Abstimmen
 document.addEventListener("click",async e=>{
   const b=e.target.closest("[data-vote]"); if(!b) return;
-  e.stopPropagation(); if(!(await needName())) return;
+  e.stopPropagation(); if(!needUser()) return;
   const id=b.dataset.id,v=+b.dataset.vote,old=myVotes[id]||0,nv=old===v?0:v;
   const t=votes[id]||(votes[id]={u:0,d:0,up:[],down:[]});
   if(old===1){t.u--;t.up=t.up.filter(x=>x!==me.name);} if(old===-1){t.d--;t.down=t.down.filter(x=>x!==me.name);}
   if(nv===1){t.u++;t.up.push(me.name);} if(nv===-1){t.d++;t.down.push(me.name);}
   myVotes={...myVotes,[id]:nv}; render();
-  busy++;try{await api("vote",me.token,me.name,id,nv);}catch(err){setStatus("Stimme nicht gespeichert: "+err.message,true);}finally{busy--;}
+  busy++;try{await api("vote",ADMIN_KEY,me.token,id,nv);}catch(err){setStatus("Stimme nicht gespeichert: "+err.message,true);}finally{busy--;}
 },true);
 
 // Klick auf Karte
@@ -316,10 +353,15 @@ $("#q").addEventListener("input",e=>{query=e.target.value.trim().toLowerCase();r
 function pdfName(){const d=new Date();return `Dorfbengel Setlist ${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}.pdf`;}
 function blobB64(blob){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]);r.onerror=rej;r.readAsDataURL(blob);});}
 const isPhone=/iPhone|iPad|Android/i.test(navigator.userAgent);
+const isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+let lastPdfUrl=null;
 function download(){
   const blob=buildPdf(),url=URL.createObjectURL(blob);
+  if(lastPdfUrl) setTimeout((u=>()=>URL.revokeObjectURL(u))(lastPdfUrl),600000);
+  lastPdfUrl=url;
+  const po=$("#pdfOpen"); po.href=url; po.hidden=false;
+  if(isIOS){ const w=window.open(url,"_blank"); if(!w) setStatus("Bitte auf „PDF öffnen“ tippen"); return; }
   const a=document.createElement("a");a.href=url;a.download=pdfName();a.target="_blank";a.rel="noopener";document.body.appendChild(a);a.click();a.remove();
-  setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
 function showNext(hint,label,href){$("#sendHint").textContent=hint;$("#sendLink").textContent=label;$("#sendLink").href=href;$("#sendNext").hidden=false;}
 $("#exportBtn").onclick=()=>{
@@ -466,9 +508,51 @@ $("#archList").addEventListener("click",async e=>{
   }
 });
 
+// ---------- Admin: Musiker & persönliche Links ----------
+function memberLink(m){return APP_URL+"?u="+m.token;}
+function renderMembers(){
+  const el=$("#memRows");
+  if(!members.length){el.innerHTML='<tr><td colspan="3" class="dlgnote">Noch keine Musiker angelegt.</td></tr>';return;}
+  el.innerHTML=members.map(m=>{const link=memberLink(m);
+    const wa="https:\/\/wa.me/?text="+encodeURIComponent(`Hallo ${m.name}, hier dein persönlicher Link zum Dorfbengel Setlist-Planer. Damit kannst du auf Handy, Tablet und PC Songs vorschlagen und abstimmen. Bitte nicht weitergeben – mit dem Link giltst du in der App als ${m.name}: ${link}`);
+    return `<tr><td><input type="text" data-mem-name="${esc(m.id)}" value="${esc(m.name)}" aria-label="Name"></td>
+      <td><input type="text" readonly value="${esc(link)}" data-mem-link="${esc(m.id)}" aria-label="Persönlicher Link von ${esc(m.name)}"></td>
+      <td class="memact"><button type="button" class="mini" data-mem-copy="${esc(m.id)}">Kopieren</button><a class="btnlink mini" href="${wa}" target="_blank" rel="noopener">WhatsApp</a><button type="button" class="mini" data-mem-renew="${esc(m.id)}" title="Neuer Link – der alte wird ungültig">Link erneuern</button><button type="button" class="mini" data-mem-del="${esc(m.id)}" title="Link sperren – Vorschläge und Stimmen bleiben">Entfernen</button></td></tr>`;}).join("");
+}
+$("#moreBtn").onclick=()=>{const t=$("#adminTools");const open=!t.classList.contains("open");t.classList.toggle("open",open);$("#moreBtn").setAttribute("aria-expanded",open);};
+$("#memBtn").onclick=()=>{if(!isAdmin)return;$("#memMsg").textContent="";renderMembers();$("#memDlg").showModal();};
+$("#memClose").onclick=()=>$("#memDlg").close();
+$("#memAdd").onclick=async()=>{
+  const names=$("#memNew").value.split(/\r?\n|,/).map(x=>x.trim()).filter(Boolean); if(!names.length) return;
+  const b=$("#memAdd");b.disabled=true;$("#memMsg").textContent="Lege an …";
+  try{const n=await api("addMembers",ADMIN_KEY,names);$("#memNew").value="";await reloadKeepDialog();renderMembers();$("#memMsg").textContent=n+" Musiker angelegt"+(names.length>n?` (${names.length-n} gab es schon)`:"");}
+  catch(e){$("#memMsg").textContent="Fehler: "+e.message;}finally{b.disabled=false;}
+};
+$("#memRows").addEventListener("change",async e=>{
+  const id=e.target.dataset.memName; if(!id) return; const v=e.target.value.trim(); if(!v) return;
+  try{await api("renameMember",ADMIN_KEY,id,v);await reloadKeepDialog();$("#memMsg").textContent="Name geändert";}catch(err){$("#memMsg").textContent="Fehler: "+err.message;}
+});
+function copyText(t,inp){
+  const ok=()=>{$("#memMsg").textContent="Link kopiert";};
+  if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(ok,()=>fb());} else fb();
+  function fb(){try{inp.focus();inp.select();inp.setSelectionRange(0,9999);document.execCommand("copy");ok();}catch(e){$("#memMsg").textContent="Bitte Link markieren und kopieren";}}
+}
+$("#memRows").addEventListener("click",async e=>{
+  const c=e.target.closest("[data-mem-copy]"),r=e.target.closest("[data-mem-renew]"),d=e.target.closest("[data-mem-del]");
+  if(c){const m=members.find(x=>x.id===c.dataset.memCopy);if(m)copyText(memberLink(m),document.querySelector(`[data-mem-link="${c.dataset.memCopy}"]`));return;}
+  const b=r||d; if(!b) return;
+  if(b.dataset.c!=="1"){const t=b.textContent;b.dataset.c="1";b.textContent="Sicher?";setTimeout(()=>{b.dataset.c="";b.textContent=t;},4000);return;}
+  b.disabled=true;
+  try{
+    if(r){await api("renewMember",ADMIN_KEY,r.dataset.memRenew);$("#memMsg").textContent="Neuer Link erzeugt – alter Link ist ungültig. Neuen Link verschicken!";}
+    else{await api("removeMember",ADMIN_KEY,d.dataset.memDel);$("#memMsg").textContent="Musiker entfernt – sein Link ist gesperrt, Vorschläge und Stimmen bleiben.";}
+    await reloadKeepDialog();renderMembers();
+  }catch(err){$("#memMsg").textContent="Fehler: "+err.message;b.disabled=false;}
+});
+
 // ---------- Start ----------
 window.addEventListener("error",e=>setStatus("Fehler: "+(e.message||e),true));
 window.addEventListener("unhandledrejection",e=>setStatus("Fehler: "+((e.reason&&e.reason.message)||e.reason),true));
-isAdmin=!!ADMIN_KEY; loadMe();
-load(false).then(()=>{ if(!isAdmin&&!me.name) askName(); });
+isAdmin=!!ADMIN_KEY; setNarrow();
+getUrlToken().then(t=>{me.token=t;return load(false);});
 })();

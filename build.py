@@ -8,6 +8,7 @@ app=open('src/app.js').read().replace('/*PDFCODE*/',pdf)
 boot='''/* Dorfbengel Setlist-Planer – Oberfläche. Wird von der Google-Web-App geladen. Enthält keine Daten. */
 (function(){
 var css=%s, html=%s;
+if(!document.querySelector('meta[name="viewport"]')){var mv=document.createElement("meta");mv.name="viewport";mv.content="width=device-width, initial-scale=1";document.head.appendChild(mv);}
 var st=document.createElement("style");st.textContent=css;document.head.appendChild(st);
 var fl=document.createElement("link");fl.rel="stylesheet";fl.href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Source+Sans+3:wght@400;600;700&display=swap";document.head.appendChild(fl);
 var b=document.getElementById("boot");if(b)b.remove();

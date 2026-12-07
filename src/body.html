@@ -6,16 +6,21 @@
   <span class="status" id="status" aria-live="polite"></span>
   <span class="newcount" id="newCount" role="status"></span>
   <button id="suggBtn" type="button" hidden>+ Vorschlag einreichen</button>
+  <button id="moreBtn" type="button" hidden aria-expanded="false">☰ Admin</button>
+  <span class="admintools" id="adminTools">
   <button id="addSong" type="button" hidden>+ Song</button>
   <button id="addSet" type="button" hidden>+ Set</button>
   <button id="bpmBtn" type="button" hidden title="Fehlende BPM bei Vorschlägen automatisch suchen"></button>
   <button id="archBtn" type="button" hidden>Fremdsetlisten</button>
-  <button id="meBtn" type="button" hidden title="Namen ändern"></button>
+  <button id="memBtn" type="button" hidden>Musiker</button>
+  </span>
+  <button id="meBtn" type="button" hidden title="Angemeldet über deinen persönlichen Link"></button>
   <button id="exportBtn" class="primary" type="button">Setlist erstellen</button>
 </header>
 <div class="banner" id="banner"></div>
+<nav class="mtabs" id="tabs" role="tablist" aria-label="Bereiche"></nav>
 <main id="main">
-  <section class="col" aria-labelledby="hPool">
+  <section class="col" data-pane="pool" aria-labelledby="hPool">
     <h2 id="hPool">Vorschläge <small id="poolCount"></small></h2>
     <div class="hint" id="poolHint">Karten in ein Set ziehen. Medleys bewegen sich immer als Ganzes. Mit 👍 / 👎 abstimmen.</div>
     <div class="tools">
@@ -31,12 +36,12 @@
     </div>
     <div class="scroll"><div class="list" id="pool" data-zone="pool"></div></div>
   </section>
-  <section class="col" aria-labelledby="hSets">
+  <section class="col" data-pane="sets" aria-labelledby="hSets">
     <h2 id="hSets">Setlist <small id="setCount"></small></h2>
     <div class="hint" id="setHint">Reihenfolge per Ziehen ändern. „+ Prosit“ an einem Titel setzt einen Prosit direkt dahinter, beliebig oft. Karte antippen, um Lead-Gesang oder Notiz zu bearbeiten.</div>
     <div class="scroll" id="sets"></div>
   </section>
-  <section class="col wait" aria-labelledby="hWait">
+  <section class="col wait" data-pane="wait" aria-labelledby="hWait">
     <h2 id="hWait">Wartebereich <small id="waitCount"></small></h2>
     <div class="hint">Geprobte Songs, die gerade nicht im Programm sind. Bleiben abrufbar.</div>
     <div class="scroll"><div class="list" id="wait" data-zone="wait"></div></div>
@@ -90,13 +95,22 @@
   <p class="dlgnote">Vorschau: DIN A4 quer, ein Set pro Spalte. Zum Drucken die PDF herunterladen und öffnen.</p>
   <div class="previewWrap"><canvas id="sheet" aria-label="Vorschau der Setlist als A4-Blatt"></canvas></div>
   <div class="row">
-    <span class="status" id="copyMsg" aria-live="polite"></span><span class="spacer"></span>
+    <span class="status" id="copyMsg" aria-live="polite"></span><a id="pdfOpen" class="btnlink" href="#" target="_blank" rel="noopener" hidden>PDF öffnen</a><span class="spacer"></span>
     <button type="button" id="closeExport">Schließen</button>
     <button type="button" id="mailBtn">Per E-Mail (PDF)</button>
     <button type="button" id="waBtn">Per WhatsApp (PDF)</button>
     <button type="button" class="primary" id="pdfBtn">PDF herunterladen / Drucken</button>
   </div>
   <div class="row" id="sendNext" hidden><span class="status" id="sendHint"></span><span class="spacer"></span><a class="btnlink primary" id="sendLink" href="#" target="_blank" rel="noopener"></a></div>
+</dialog>
+<dialog id="memDlg" class="wide">
+  <h3>Musiker &amp; persönliche Links <small class="muted">nur für dich sichtbar</small></h3>
+  <p class="dlgnote">Jeder Musiker bekommt einen eigenen Link. Damit kann er auf allen Geräten (Handy, Tablet, PC) vorschlagen und abstimmen – überall mit denselben Vorschlägen und Stimmen. Wer den Link hat, gilt als diese Person: nicht weitergeben.</p>
+  <label for="memNew">Neue Musiker (ein Name pro Zeile)</label>
+  <textarea id="memNew" rows="3" placeholder="Maxi&#10;Heimi"></textarea>
+  <div class="row"><span class="status" id="memMsg" aria-live="polite"></span><span class="spacer"></span><button type="button" class="primary" id="memAdd">Hinzufügen</button></div>
+  <div class="tblwrap"><table class="imtbl memtbl"><thead><tr><th>Name</th><th>Persönlicher Link</th><th></th></tr></thead><tbody id="memRows"></tbody></table></div>
+  <div class="row"><span class="spacer"></span><button type="button" id="memClose">Schließen</button></div>
 </dialog>
 <dialog id="nameDlg">
   <form method="dialog" id="nameForm">

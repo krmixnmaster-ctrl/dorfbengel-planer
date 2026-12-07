@@ -146,4 +146,45 @@ dialog .row.left{justify-content:flex-start;align-items:center}
 .arch .body{padding:0 10px 10px}
 .origin{font-size:12px;color:var(--wait);font-weight:600}
 .tagdone{font-size:11px;color:var(--ok);font-weight:700}
+.voters{grid-column:2/4;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.btnlink{font:600 14px var(--f-body);border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px;padding:7px 12px;text-decoration:none;display:inline-block}
+.btnlink.mini{padding:3px 8px;font-size:12px}
+.memtbl td{vertical-align:middle}
+.memtbl td input[type=text]{font-size:13px}
+.memact{white-space:nowrap}
+.memact>*{margin:2px 2px}
+.mtabs{display:none}
+#pdfOpen{margin-left:8px}
+/* Tablet hochkant und Handy: Reiter statt drei Spalten */
+body.narrow main{display:block;overflow:auto;padding:10px;-webkit-overflow-scrolling:touch}
+body.narrow [data-pane]{display:none}
+body.narrow [data-pane].on{display:flex}
+body.narrow .col{min-height:0}
+body.narrow .scroll{overflow:visible;flex:none}
+body.narrow .setbox.off{display:none}
+body.narrow .mtabs{display:flex;gap:6px;overflow-x:auto;padding:8px 10px;background:var(--panel);border-bottom:1px solid var(--line);-webkit-overflow-scrolling:touch}
+.mtabs button{flex:none;border-radius:999px;padding:7px 14px;font-size:14px}
+.mtabs button small{color:var(--muted);font-weight:600;margin-left:3px}
+.mtabs button[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.mtabs button[aria-selected="true"] small{color:#fff}
+body.dragging .mtabs button{border-style:dashed;border-color:var(--accent)}
+.mtabs button.drop{background:var(--accent-soft);color:var(--accent);transform:scale(1.08)}
+body.dragging .mtabs::before{content:"Auf einen Reiter ziehen →";font-size:12px;color:var(--accent);align-self:center;flex:none}
+@media (max-width:700px){
+  header{padding:10px 12px;gap:8px 10px}
+  h1{font-size:21px}
+  .stats{display:none}
+  header button{padding:6px 10px;font-size:13px}
+  .card{padding:8px}
+  .vote{padding:4px 10px;font-size:13px}
+  dialog{padding:14px}
+}
+.admintools{display:contents}
+@media (max-width:700px){
+  .admintools{display:none;width:100%;flex-wrap:wrap;gap:8px}
+  .admintools.open{display:flex}
+  body.admin #moreBtn{display:inline-block}
+}
+#moreBtn{display:none}
+@media (hover:none){.card button,.vote,.chip{min-height:32px}}
 </style>
