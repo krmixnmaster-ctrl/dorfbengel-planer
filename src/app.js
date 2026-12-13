@@ -46,7 +46,7 @@ function cardHTML(id,no,inSet,inPool){
   const neu=isNew(s);
   const cls=(s.src==="setlist"&&!s.st?"setlist":(s.st||""))+(s.src==="einreichung"?" sugg":"")+(neu?" neu":"");
   const bpmT=s.bpm?`<span class="bpm${s.bpmSrc?" ki":""}" title="${s.bpmSrc?"BPM automatisch ("+esc(s.bpmSrc)+") – bitte prüfen":"BPM"}">${esc(s.bpm)}</span>`:(s.src==="einreichung"?'<span class="bpm" title="BPM noch offen">?</span>':"");
-  const right=[neu?'<span class="badge-neu">NEU</span>':"",s.act?`<span class="tag" title="Aktion">${esc(s.act)}</span>`:"",bpmT,s.st?`<span class="pill ${esc(s.st)}">${esc(s.st)}</span>`:"",addBtn].join("");
+  const right=[neu?'<span class="badge-neu">NEU</span>':"",s.act?`<span class="tag" title="Aktion">${esc(actLabel(s.act))}</span>`:"",bpmT,s.st?`<span class="pill ${esc(s.st)}">${esc(s.st)}</span>`:"",addBtn].join("");
   const tog=k=>canWrite?`<button type="button" class="tog ${k}${s[k]?" on":""}" data-tog="${k}" data-id="${id}" aria-pressed="${!!s[k]}" title="${k==="mp3"?"Als MP3/Playback markieren":"Als MIDI markieren"}">${k==="mp3"?"MP3":"MIDI"}</button>`:(s[k]?`<span class="tog ${k} on">${k==="mp3"?"MP3":"MIDI"}</span>`:"");
   const fmt=`<span class="fmt">${tog("mp3")}${tog("midi")}</span>`;
   const sub=[s.lead?`<span class="lead">${esc(s.lead)}</span>`:"",s.a?`<span>${esc(s.a)}</span>`:"",s.note?`<span>${esc(s.note)}</span>`:"",isAdmin&&s.origin?`<span class="origin">aus: ${esc(s.origin)}</span>`:"",fmt].filter(Boolean).join("");
@@ -55,6 +55,8 @@ function cardHTML(id,no,inSet,inPool){
   const foot=inPool&&isSugg(s)?`<div class="foot"><span>${s.byName?"Vorschlag von "+esc(s.byName)+(s.at?" · "+ago(Number(s.at)):""):""}</span>${voteHTML(id)}</div>${votersHTML(id)}`:"";
   return `<div class="card ${esc(cls)}" data-id="${id}" tabindex="0"><span class="no">${no??""}</span><span class="tt">${esc(s.t)}</span><span class="right">${right}</span>${sub?`<div class="sub">${sub}</div>`:""}${med}${why}${foot}</div>`;
 }
+const ACT_LABELS={Q:"Quetsche"};
+function actLabel(a){const k=String(a||"").trim();return ACT_LABELS[k.toUpperCase()]||k;}
 function matches(id){
   if(isProsit(id)) return !query&&filter==="";
   const s=songs[id]; if(!s) return false;
