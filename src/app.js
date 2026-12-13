@@ -173,7 +173,7 @@ function apply(d){
   isAdmin=!!d.admin; canWrite=isAdmin;
   songs=d.songs||{}; layout=d.layout; votes=d.votes||{}; myVotes=d.myVotes||{}; archive=d.archive||[]; mailTo=d.mailTo||""; 
   me.name=d.me?d.me.name:""; canContribute=!!d.me; members=d.members||[];
-  apiOld=!(d.api>=3); if(apiOld){canWrite=false;canContribute=false;}
+  apiOld=!(d.api>=4); if(apiOld){canWrite=false;canContribute=false;}
   if(d.band){band=d.band;bandId=d.band.id;if(isAdmin)lsSet("db_band",bandId);}
   bands=d.bands||[];
   $("#bandTitle").textContent=band.name+" · Setlist"; document.title=band.name+" Setlist-Planer";
@@ -426,7 +426,7 @@ $("#mailBtn").onclick=()=>{
 $("#closeExport").onclick=()=>$("#exportDlg").close();
 
 // ---------- Admin: Fremdsetlisten ----------
-let imRows=[];
+let imRows=[],imGrid=null;
 function tab(which){$("#tabNew").setAttribute("aria-selected",which==="new");$("#tabArch").setAttribute("aria-selected",which==="arch");$("#paneNew").hidden=which!=="new";$("#paneArch").hidden=which!=="arch";if(which==="arch")renderArchive();}
 $("#tabNew").onclick=()=>tab("new"); $("#tabArch").onclick=()=>tab("arch");
 function imMode(){const r=document.querySelector('input[name="imTarget"]:checked');return r?r.value:"band";}
@@ -434,7 +434,7 @@ function setImMode(m){document.querySelectorAll('input[name="imTarget"]').forEac
 function updImMode(){const m=imMode();document.querySelectorAll(".imBandName").forEach(e=>e.textContent=band.name);
   $("#imArchFields").hidden=m!=="arch";$("#imBandHint").hidden=m!=="band";$("#imToPoolWrap").hidden=m!=="arch";
   $("#imSave").textContent=m==="band"?"In "+band.name+" übernehmen":"Im Archiv speichern";$("#imSwap").hidden=false;$("#imLeadBtn").hidden=m!=="band";renderImRows();}
-document.querySelectorAll('input[name="imTarget"]').forEach(r=>r.addEventListener("change",()=>{if(imRows.length&&$("#imText").value.trim()){imRows=imMode()==="band"?parseSetlist($("#imText").value):parseLines($("#imText").value);}updImMode();}));
+document.querySelectorAll('input[name="imTarget"]').forEach(r=>r.addEventListener("change",()=>{if(imRows.length&&(imGrid||$("#imText").value.trim())){imRows=parseAny($("#imText").value);}updImMode();}));
 $("#archBtn").onclick=()=>{if(!isAdmin)return;$("#archDlg").showModal();setImMode("arch");tab(archive.length?"arch":"new");};
 $("#impBtn").onclick=()=>{if(!isAdmin)return;$("#archDlg").showModal();setImMode("band");tab("new");};
 $("#archClose").onclick=()=>{$("#archDlg").close();};
@@ -459,6 +459,12 @@ function loadScript(src){return new Promise((res,rej)=>{if(document.querySelecto
 async function extractLocal(f,msg){
   const n=f.name.toLowerCase();
   if(/\.(txt|csv)$/.test(n)||String(f.type).startsWith("text/")) return await f.text();
+  if(/\.(xlsx|xlsm|xls|ods)$/.test(n)){
+    await loadScript("https:\/\/cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js");
+    const wb=XLSX.read(await f.arrayBuffer(),{type:"array"}); let grid=[];
+    wb.SheetNames.forEach(nm=>{const g=XLSX.utils.sheet_to_json(wb.Sheets[nm],{header:1,raw:false,defval:"",blankrows:true});if(g.some(r=>r.some(c=>String(c).trim()))){if(grid.length)grid.push([]);grid=grid.concat(g);}});
+    return {grid};
+  }
   if(/\.docx$/.test(n)){
     await loadScript("https:\/\/cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js");
     const r=await mammoth.extractRawText({arrayBuffer:await f.arrayBuffer()}); return r.value;
@@ -481,7 +487,7 @@ async function extractLocal(f,msg){
     return await ocr(imgs,msg);
   }
   if(String(f.type).startsWith("image/")||/\.(png|jpe?g|webp)$/.test(n)) return await ocr([f],msg);
-  throw new Error("Dateityp nicht unterstützt – bitte PDF, Foto (JPG/PNG), Word (.docx), TXT oder CSV");
+  throw new Error("Dateityp nicht unterstützt – bitte Excel (.xlsx), PDF, Foto (JPG/PNG), Word (.docx), TXT oder CSV");
 }
 async function ocr(images,msg){
   await loadScript("https:\/\/cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js");
@@ -533,15 +539,114 @@ function parseSetlist(text){
   });
   return out;
 }
+// Tabellen (Excel): Spalten erkennen, Runden/Sets, Wartebereich-Abschnitte und Medleys mit Unterzeilen
+const MED_RE=/medl\w*y|\bmedley\b|\bmashup\b/i;
+function firstNum(v){const m=String(v||"").match(/\d+/);return m?m[0]:"";}
+function parseGrid(grid){
+  const rows=grid.map(r=>(r||[]).map(c=>String(c==null?"":c).replace(/[   ]/g," ").replace(/\s+/g," ").trim()));
+  const nCol=Math.max(0,...rows.map(r=>r.length));
+  const secRe=/^(runde|set|block|teil)\s*(\d+)\b/i;
+  const isSec=c=>secRe.test(c)||/^(pause|zugabe|encore)\b/i.test(c);
+  // Lead-Spalte: kurze Einträge, deren Namen oft wiederkehren
+  const leadsKnown=knownLeads(); let leadCol=-1,best=0;
+  for(let c=0;c<nCol;c++){
+    const vals=rows.map(r=>r[c]||"").filter(v=>v&&!/^\d+$/.test(v)&&v.length<=40&&!isSec(v));
+    if(vals.length<3) continue;
+    const fq={};vals.forEach(v=>{const w=v.split(/[\s+&\/,]+/)[0].toLowerCase();fq[w]=(fq[w]||0)+1;});
+    const sc=vals.filter(v=>{const w=v.split(/[\s+&\/,]+/)[0].toLowerCase();return fq[w]>=3||leadsKnown.has(w);}).length/vals.length;
+    if(sc>best&&sc>=0.6){best=sc;leadCol=c;}
+  }
+  // Titelspalte: meiste Texteinträge (ohne Lead-Spalte)
+  let tCol=0,tBest=-1;
+  for(let c=0;c<nCol;c++){if(c===leadCol)continue;const n=rows.filter(r=>r[c]&&!/^\d+$/.test(r[c])&&r[c].length>=3).length;if(n>tBest){tBest=n;tCol=c;}}
+  // Namen aus der Lead-Spalte
+  const names=new Set(leadsKnown);
+  if(leadCol>=0){const fq={};rows.forEach(r=>String(r[leadCol]||"").split(/[^A-Za-zÄÖÜäöüß]+/).forEach(w=>{w=w.toLowerCase();if(w.length>1)fq[w]=(fq[w]||0)+1;}));
+    Object.keys(fq).forEach(w=>{if(fq[w]>=2&&!["und","oder","mit","sing","singt","alle","jeder","einen","part"].includes(w))names.add(w);});}
+  const capW=w=>w.charAt(0).toUpperCase()+w.slice(1).toLowerCase();
+  function normLead(raw){
+    const v=String(raw||"").trim(); if(!v||/^[?\-–]+$|^niemand$/i.test(v)) return {lead:"",note:""};
+    if(/^alle\b/i.test(v)) return {lead:"Alle",note:v.length>5?"Gesang: "+v:""};
+    const found=[];v.split(/[^A-Za-zÄÖÜäöüß]+/).forEach(w=>{const k=w.toLowerCase();if(names.has(k)&&k!=="alle"&&!found.includes(capW(w)))found.push(capW(w));});
+    if(!found.length) return {lead:v,note:""};
+    const lead=found.join(/\boder\b/i.test(v)?" / ":" + ");
+    const rest=v.replace(/[^A-Za-zÄÖÜäöüß]+/g," ").split(" ").filter(w=>w&&!names.has(w.toLowerCase())&&!["und","oder"].includes(w.toLowerCase()));
+    return {lead,note:rest.length?"Gesang: "+v:""};
+  }
+  const hdr={};
+  function cleanTitle(raw){
+    let t=raw.replace(/^[-‐–—•·*]+\s*/,"").replace(/[\s:‐–—-]+$/,"").trim(); const notes=[];
+    t=t.replace(/\s*\(([^)]*)\)/g,(m,x)=>{if(/gek(ü|ue)rzt|kurz|\bbis\b|version|edit|ohne|nur/i.test(x)){notes.push(x.trim());return "";}return m;}).trim();
+    let a="";const sp=t.split(/\s*[-‐–—]\s+(?=\S)/);
+    if(sp.length>=2&&sp[0].length>=2){t=sp[0].trim();a=sp.slice(1).join(" ").replace(/[\s‐–—-]+$/,"").trim();}
+    const tc=x=>{const L=x.replace(/[^A-Za-zÄÖÜäöüß]/g,"");return L.length>3&&L===L.toUpperCase()?x.toLowerCase().replace(/(^|[\s\-\/(])([a-zäöüß])/g,(m,p1,c)=>p1+c.toUpperCase()):x;};
+    return {t:tc(t),a:tc(a),note:notes.join(", ")};
+  }
+  const out=[]; let cur=null, wait=false, waitLabel="", med=null;
+  const closeMed=()=>{if(!med)return;const r=med.row;
+    if(med.parts.length){const pl=[...new Set(med.parts.map(p=>p.lead).filter(Boolean))];
+      if(!r.lead){const nm=[];pl.forEach(l=>l.split(/\s*[+\/]\s*/).forEach(x=>{if(x&&!nm.includes(x))nm.push(x);}));r.lead=nm.join(" + ");}
+      if(med.notes.length)r.note=[r.note,med.notes.join(" ")].filter(Boolean).join(" · ").slice(0,200);
+      r.medley=med.parts.map(p=>p.t+(p.a?" – "+p.a:"")+(pl.length>1&&p.lead?" ("+p.lead+")":""));}
+    med=null;};
+  const curSet=()=>wait?"Warten":(cur||(cur="Set 1"));
+  rows.forEach(r=>{
+    const all=r.filter(Boolean); const tRaw=r[tCol]||"";
+    if(!all.length){closeMed();return;}
+    // Abschnitt (Runde/Set) – kann in jeder Spalte stehen
+    const sc=all.find(c=>secRe.test(c));
+    if(sc){closeMed();const m=sc.match(secRe);cur=capW(m[1])+" "+m[2];wait=false;return;}
+    const pz=all.find(c=>/^(pause|break)\b/i.test(c)&&c.length<=20); if(pz&&!tRaw.replace(pz,"").trim()){closeMed();return;}
+    const zg=all.find(c=>/^(zugabe|zugaben|encore)\b/i.test(c)&&c.length<=20); if(zg){closeMed();cur="Zugabe";wait=false;return;}
+    const lv=leadCol>=0?(r[leadCol]||""):"";
+    const extra=r.map((c,i)=>i!==tCol&&i!==leadCol?c:"").filter(Boolean);
+    if(!tRaw){closeMed();return;}
+    // Überschriften wie "RESERVE", "NOCH NICHT EINSORTIERT", "… RAUS" → Wartebereich
+    const letters=tRaw.replace(/[^A-Za-zÄÖÜäöüß]/g,""), upper=letters.replace(/[^A-ZÄÖÜ]/g,"").length;
+    if(!lv&&!MED_RE.test(tRaw)&&letters.length>=5&&upper/letters.length>0.8&&(/reserve|raus|einsortiert|ersatz|backup|optional|sonstig|weitere/i.test(tRaw)||all.length===1)){
+      closeMed();wait=true;waitLabel=tRaw.replace(/[!?.:\s]+$/,"").trim();waitLabel=waitLabel.charAt(0).toUpperCase()+waitLabel.slice(1).toLowerCase();return;}
+    const num=extra.length?firstNum(extra.find(x=>/\d/.test(x))||""):"";
+    const dash=/^\s*[-‐–—]\s*\S/.test(tRaw);
+    const nl=normLead(lv); const ct=cleanTitle(tRaw);
+    const noteParts=[]; extra.forEach(x=>{if(/^\d+$/.test(x)||/^\d+\s*(&|und)\s*\d+$/.test(x))noteParts.push("Nr. "+x);else noteParts.push(x);});
+    if(ct.note)noteParts.push(ct.note); if(nl.note)noteParts.push(nl.note);
+    // gehört die Zeile zum laufenden Medley?
+    if(med&&!MED_RE.test(tRaw)){
+      let member;
+      if(dash) member=true;
+      else if(med.parts.length&&med.parts.every(p=>p.dash)) member=false;
+      else if(med.num&&num) member=num===med.num;
+      else if(!med.num&&num) member=!med.parts.length||!!med.parts[med.parts.length-1].num;
+      else member=true;
+      if(member){med.parts.push({t:ct.t,a:ct.a,lead:nl.lead,num,dash});
+        extra.filter(x=>!/\d/.test(x)).forEach(x=>{if(!med.notes.includes(x))med.notes.push(x);});return;}
+      closeMed();
+    }else if(med) closeMed();
+    const row={on:true,set:curSet(),prosit:false,t:ct.t,a:ct.a,lead:nl.lead,act:"",note:[wait?waitLabel:"",...noteParts].filter(Boolean).join(" · ").slice(0,200)};
+    out.push(row);
+    if(MED_RE.test(tRaw)){row.t=row.t.replace(/[:\s]+$/,"");if(row.a&&MED_RE.test(row.a)){row.t=(row.t+" - "+row.a);row.a="";}med={row,num,parts:[],notes:[]};}
+  });
+  closeMed();
+  return out;
+}
+function gridText(grid){return grid.map(r=>(r||[]).map(c=>String(c==null?"":c).trim()).filter(Boolean).join("\t")).join("\n").replace(/\n{3,}/g,"\n\n");}
+function isWaitSet(x){return /^warte/i.test(String(x||"").trim());}
+function parseAny(text){
+  if(imGrid){const g=parseGrid(imGrid);return imMode()==="band"?g:g.map(r=>({on:true,t:r.t,a:r.a}));}
+  return imMode()==="band"?parseSetlist(text):parseLines(text);
+}
 function renderImRows(){
   const bm=imMode()==="band";
   $("#imHead").innerHTML=bm?"<tr><th></th><th>Set</th><th>Titel</th><th>Interpret</th><th>Lead</th><th></th></tr>":"<tr><th></th><th>Titel</th><th>Interpret</th><th></th></tr>";
-  $("#imRows").innerHTML=imRows.map((r,i)=>`<tr class="${r.prosit?"pr":""}"><td class="c"><input type="checkbox" data-im-on="${i}" ${r.on?"checked":""} aria-label="Zeile ${i+1} übernehmen"></td>${bm?`<td class="set"><input type="text" data-im-set="${i}" value="${esc(r.set||"")}" aria-label="Set"></td>`:""}<td><input type="text" data-im-t="${i}" value="${esc(r.t)}" aria-label="Titel"${r.prosit?" readonly":""}></td><td><input type="text" data-im-a="${i}" value="${esc(r.a)}" aria-label="Interpret"${r.prosit?" readonly":""}></td>${bm?`<td><input type="text" data-im-lead="${i}" value="${esc(r.lead||"")}" aria-label="Lead"${r.prosit?" readonly":""}></td>`:""}<td class="c"><button type="button" class="mini" data-im-del="${i}" aria-label="Zeile entfernen">✕</button></td></tr>`).join("");
+  $("#imRows").innerHTML=imRows.map((r,i)=>`<tr class="${r.prosit?"pr":""}"><td class="c"><input type="checkbox" data-im-on="${i}" ${r.on?"checked":""} aria-label="Zeile ${i+1} übernehmen"></td>${bm?`<td class="set"><input type="text" data-im-set="${i}" value="${esc(r.set||"")}" aria-label="Set"></td>`:""}<td><input type="text" data-im-t="${i}" value="${esc(r.t)}" aria-label="Titel"${r.prosit?" readonly":""}>${bm&&r.medley&&r.medley.length?`<details class="immed"><summary>Medley · ${r.medley.length} Titel</summary><ol>${r.medley.map(m=>`<li>${esc(m)}</li>`).join("")}</ol><button type="button" class="mini" data-im-split="${i}">In Einzelsongs auflösen</button></details>`:""}${bm&&r.note?`<div class="imnote">${esc(r.note)}</div>`:""}</td><td><input type="text" data-im-a="${i}" value="${esc(r.a)}" aria-label="Interpret"${r.prosit?" readonly":""}></td>${bm?`<td><input type="text" data-im-lead="${i}" value="${esc(r.lead||"")}" aria-label="Lead"${r.prosit?" readonly":""}></td>`:""}<td class="c"><button type="button" class="mini" data-im-del="${i}" aria-label="Zeile entfernen">✕</button></td></tr>`).join("");
   $("#imCount").textContent=imRows.filter(r=>r.on).length+" von "+imRows.length+" markiert";
   $("#imReview").hidden=imRows.length===0;
 }
 $("#imRows").addEventListener("input",e=>{const d=e.target.dataset;if(d.imSet!==undefined)imRows[+d.imSet].set=e.target.value;if(d.imLead!==undefined)imRows[+d.imLead].lead=e.target.value;if(d.imT!==undefined)imRows[+d.imT].t=e.target.value;if(d.imA!==undefined)imRows[+d.imA].a=e.target.value;if(d.imOn!==undefined){imRows[+d.imOn].on=e.target.checked;$("#imCount").textContent=imRows.filter(r=>r.on).length+" von "+imRows.length+" markiert";}});
-$("#imRows").addEventListener("click",e=>{const b=e.target.closest("[data-im-del]");if(b){imRows.splice(+b.dataset.imDel,1);renderImRows();}});
+$("#imRows").addEventListener("click",e=>{const b=e.target.closest("[data-im-del]");if(b){imRows.splice(+b.dataset.imDel,1);renderImRows();return;}
+  const sp=e.target.closest("[data-im-split]");if(sp){const i=+sp.dataset.imSplit,r=imRows[i];
+    const parts=(r.medley||[]).map(m=>{const pm=m.match(/^(.*?)(?:\s+\(([^)]+)\))?$/);const tt=pm[1].split(/\s+–\s+/);return {on:true,set:r.set,prosit:false,t:tt[0],a:tt.slice(1).join(" "),lead:pm[2]||r.lead||"",act:"",note:""};});
+    imRows.splice(i,1,...parts);renderImRows();}});
 $("#imAll").onchange=e=>{imRows.forEach(r=>r.on=e.target.checked);renderImRows();};
 $("#imSwap").onclick=()=>{imRows.forEach(r=>{if(r.prosit)return;const x=r.t;r.t=r.a;r.a=x;});renderImRows();};
 $("#imLeadBtn").onclick=()=>{imRows.forEach(r=>{if(r.prosit||r.lead)return;const w=r.t.split(/\s+/);if(w.length>1){r.lead=w.shift();r.t=w.join(" ");}});renderImRows();};
@@ -552,23 +657,25 @@ $("#imParse").onclick=async()=>{
   if(f){
     if(f.size>15*1024*1024){$("#imMsg").textContent="Datei zu groß (max. 15 MB)";return;}
     $("#imMsg").textContent="Lese Datei …";
-    try{text=await extractLocal(f,m=>$("#imMsg").textContent=m);$("#imText").value=text;}
+    try{const x=await extractLocal(f,m=>$("#imMsg").textContent=m);if(x&&x.grid){imGrid=x.grid;text=gridText(x.grid);}else{imGrid=null;text=x;}$("#imText").value=text;}
     catch(e){$("#imMsg").textContent="Datei konnte nicht gelesen werden: "+e.message;return;}
   }
-  imRows=imMode()==="band"?parseSetlist(text):parseLines(text);
+  else imGrid=null;
+  imRows=parseAny(text);
   const nSets=new Set(imRows.map(r=>r.set)).size, nPr=imRows.filter(r=>r.prosit).length;
-  $("#imMsg").textContent=imRows.length?(imMode()==="band"?`${imRows.length-nPr} Songs in ${nSets} Set(s), ${nPr} Prosit erkannt – bitte prüfen`:imRows.length+" Zeilen erkannt – bitte prüfen und korrigieren"):"Keine Songs erkannt";
+  const nMed=imRows.filter(r=>r.medley&&r.medley.length).length, nW=imRows.filter(r=>isWaitSet(r.set)).length;
+  $("#imMsg").textContent=imRows.length?(imMode()==="band"?`${imRows.length-nPr-nW} Songs in ${new Set(imRows.filter(r=>!isWaitSet(r.set)).map(r=>r.set)).size} Set(s)`+(nMed?`, davon ${nMed} Medleys`:"")+(nW?`, ${nW} für den Wartebereich`:"")+(nPr?`, ${nPr} Prosit`:"")+` erkannt – bitte prüfen`:imRows.length+" Zeilen erkannt – bitte prüfen und korrigieren"):"Keine Songs erkannt";
   renderImRows();
 };
 $("#imSave").onclick=async()=>{
   if(imMode()==="band"){
-    const rows=imRows.filter(r=>r.on&&(r.prosit||r.t.trim())).map(r=>({set:(r.set||"Set 1").trim(),prosit:!!r.prosit,t:r.t.trim(),a:(r.a||"").trim(),lead:(r.lead||"").trim(),act:r.act||""}));
+    const rows=imRows.filter(r=>r.on&&(r.prosit||r.t.trim())).map(r=>({set:(r.set||"Set 1").trim(),prosit:!!r.prosit,t:r.t.trim(),a:(r.a||"").trim(),lead:(r.lead||"").trim(),act:r.act||"",medley:r.medley||[],note:r.note||""}));
     if(!rows.length) return;
     const b=$("#imSave");b.disabled=true;$("#imMsg").textContent="Übernehme in "+band.name+" …";
     try{const r=await api("importSetlist",ADMIN_KEY,bandId,rows);
-      imRows=[];renderImRows();$("#imText").value="";$("#imFile").value="";
+      imRows=[];imGrid=null;renderImRows();$("#imText").value="";$("#imFile").value="";
       await reloadKeepDialog();$("#archDlg").close();
-      setStatus(`${band.name}: ${r.sets} Set(s) angelegt – ${r.added} neue Songs, ${r.reused} vorhandene, ${r.prosits} Prosit`);
+      setStatus(`${band.name}: ${r.sets} Set(s) angelegt – ${r.added} neue Songs, ${r.reused} vorhandene`+(r.wait?`, ${r.wait} im Wartebereich`:"")+(r.prosits?`, ${r.prosits} Prosit`:""));
       if(r.added) fillOpenDurs();
     }catch(e){$("#imMsg").textContent="Fehler: "+e.message;}finally{b.disabled=false;}
     return;

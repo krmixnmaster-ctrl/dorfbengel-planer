@@ -19,7 +19,7 @@
 const SH = { SONGS: 'Songs', ABLAUF: 'Ablauf', STIMMEN: 'Stimmen', FREMD: 'Fremdsetlisten', EINST: 'Einstellungen', MUSIKER: 'Musiker' };
 const MUSIKER_COLS = ['ID', 'Name', 'Token', 'Aktiv', 'Angelegt_am'];
 const ADMIN_TOKEN = 'ADMIN';
-const API_VERSION = 3;
+const API_VERSION = 4;
 // ---------------- Mehrere Bands ----------------
 // Jede Band hat eigene Blätter (Songs, Ablauf, Stimmen, Musiker). Die Dorfbengel nutzen die ursprünglichen Blätter ohne Zusatz,
 // weitere Bands bekommen den Zusatz „ · <Name>“. Fremdsetlisten und Einstellungen sind gemeinsam.
@@ -506,33 +506,42 @@ function importSetlist(key, band, rows) {
     const songs = readSongs_(); const layout = readLayout_(songs);
     const placed = {}; layout.sets.forEach(s => s.ids.forEach(x => placed[x] = 1)); layout.wait.forEach(x => placed[x] = 1);
     const byKey = {}; Object.keys(songs).forEach(id => byKey[(String(songs[id].t) + '|' + String(songs[id].a || '')).toLowerCase()] = id);
-    const sets = []; const idx = {}; let added = 0, reused = 0, prosits = 0;
+    const sets = []; const idx = {}; let added = 0, reused = 0, prosits = 0; const toWait = [], inSet = {};
     // leeres Standard-Set weglassen, wenn die Band noch leer ist
     if (layout.sets.length === 1 && !layout.sets[0].ids.length) layout.sets = [];
     (rows || []).forEach(r => {
       const sn = clean_(r.set, 40) || 'Set 1';
-      if (!(sn in idx)) { idx[sn] = sets.length; sets.push({ name: sn, ids: [] }); }
-      const st = sets[idx[sn]];
-      if (r.prosit) { st.ids.push(newId_('prosit')); prosits++; return; }
+      const isWait = /^warte/i.test(sn);
+      if (!isWait && !(sn in idx)) { idx[sn] = sets.length; sets.push({ name: sn, ids: [] }); }
+      const st = isWait ? null : sets[idx[sn]];
+      if (r.prosit) { if (st) { st.ids.push(newId_('prosit')); prosits++; } return; }
       const t = clean_(r.t); if (!t) return;
       const a = clean_(r.a), k = (t + '|' + a).toLowerCase();
       let id = byKey[k];
-      if (id) { reused++; if (r.lead && !songs[id].lead) songs[id].lead = clean_(r.lead, 60); }
+      const med = Array.isArray(r.medley) ? r.medley.map(x => clean_(x, 200)).filter(String).slice(0, 40) : [];
+      if (id) { reused++; if (r.lead && !songs[id].lead) songs[id].lead = clean_(r.lead, 60);
+        if (med.length && !(songs[id].medley && songs[id].medley.length)) songs[id].medley = med;
+        if (r.note && !songs[id].note) songs[id].note = clean_(r.note, 200); }
       else {
         id = newId_('s'); byKey[k] = id; added++;
-        songs[id] = { t, a, lead: clean_(r.lead, 60), act: clean_(r.act, 10), src: 'setlist', byName: 'Ralf', at: Date.now() };
+        songs[id] = { t, a, lead: clean_(r.lead, 60), act: clean_(r.act, 10), note: clean_(r.note, 200), src: 'setlist', byName: 'Ralf' };
+        if (med.length) songs[id].medley = med;
         Object.keys(songs[id]).forEach(x => { if (songs[id][x] === '') delete songs[id][x]; });
       }
-      layout.pool = layout.pool.filter(x => x !== id); layout.wait = layout.wait.filter(x => x !== id);
-      st.ids.push(id);
+      layout.pool = layout.pool.filter(x => x !== id);
+      if (!st) { if (toWait.indexOf(id) < 0) toWait.push(id); return; }
+      layout.wait = layout.wait.filter(x => x !== id);
+      st.ids.push(id); inSet[id] = 1;
     });
+    let wait = 0;
+    toWait.forEach(id => { if (inSet[id] || placed[id] && layout.wait.indexOf(id) < 0) return; if (layout.wait.indexOf(id) < 0) { layout.wait.push(id); wait++; } });
     sets.forEach(s => {
       // Setnamen eindeutig halten
       let nm = s.name, i = 2; while (layout.sets.some(x => x.name === nm)) nm = s.name + ' (' + (i++) + ')';
       layout.sets.push({ name: nm, ids: s.ids });
     });
     writeSongs_(songs); writeLayout_(layout, songs);
-    return { added, reused, prosits, sets: sets.length };
+    return { added, reused, prosits, wait, sets: sets.length };
   });
 }
 

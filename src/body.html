@@ -155,12 +155,12 @@
       <label class="chk"><input type="radio" name="imTarget" value="band" checked> Als Setlist der Band <b class="imBandName"></b> übernehmen</label>
       <label class="chk"><input type="radio" name="imTarget" value="arch"> Fremdsetliste ins Archiv</label>
     </div>
-    <p class="dlgnote" id="imBandHint">Überschriften wie „Set 1“, „Runde 2“ oder „Pause“ trennen die Sets, „Prosit“-Zeilen werden zu Prosit, Sängernamen am Zeilenanfang werden als Lead erkannt. Vor dem Übernehmen prüfst du alles in der Liste. Die Sets werden hinter die bestehenden Sets der Band angehängt.</p>
+    <p class="dlgnote" id="imBandHint">Überschriften wie „Set 1“, „Runde 2“ oder „Pause“ trennen die Sets, „Prosit“-Zeilen werden zu Prosit, Sängernamen am Zeilenanfang werden als Lead erkannt. Bei Excel-Listen werden Sänger-Spalte, Medleys mit ihren Unterzeilen und Abschnitte wie „Reserve“ oder „… raus“ erkannt – diese kommen in den Wartebereich (Set-Spalte „Warten“). Vor dem Übernehmen prüfst du alles in der Liste. Die Sets werden hinter die bestehenden Sets der Band angehängt.</p>
     <div class="grid2" id="imArchFields">
       <div><label for="imBand">Band <span class="req">*</span></label><input id="imBand" placeholder="z. B. Partyband XY"></div>
       <div><label for="imAnlass">Anlass / Datum</label><input id="imAnlass" placeholder="z. B. Kerwa Kitzingen 2026"></div>
     </div>
-    <label for="imFile">Datei (PDF, Foto JPG/PNG, Word .docx, TXT, CSV) – wird nur in deinem Browser gelesen</label><input id="imFile" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.txt,.csv,image/png,image/jpeg,image/webp,application/pdf">
+    <label for="imFile">Datei (Excel, PDF, Foto JPG/PNG, Word .docx, TXT, CSV) – wird nur in deinem Browser gelesen</label><input id="imFile" type="file" accept=".xlsx,.xlsm,.xls,.ods,.pdf,.png,.jpg,.jpeg,.webp,.docx,.txt,.csv,image/png,image/jpeg,image/webp,application/pdf">
     <label for="imText">… oder Text einfügen (eine Zeile pro Song, z. B. „Titel – Interpret“)</label>
     <textarea id="imText" rows="6" placeholder="01 Atemlos - Helene Fischer&#10;02 Major Tom - Peter Schilling"></textarea>
     <div class="row"><span class="status" id="imMsg" aria-live="polite"></span><span class="spacer"></span><button type="button" id="imParse">Erkennen</button></div>
