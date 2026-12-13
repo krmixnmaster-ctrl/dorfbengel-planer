@@ -20,10 +20,10 @@ const SH = { SONGS: 'Songs', ABLAUF: 'Ablauf', STIMMEN: 'Stimmen', FREMD: 'Fremd
 const MUSIKER_COLS = ['ID', 'Name', 'Token', 'Aktiv', 'Angelegt_am'];
 const ADMIN_TOKEN = 'ADMIN';
 const SONG_COLS = ['ID', 'Titel', 'Interpret', 'Lead', 'BPM', 'BPM_Quelle', 'Einschaetzung', 'Notiz', 'MP3', 'MIDI', 'Aktion', 'Medley',
-  'Quelle', 'Eingereicht_von', 'Eingereicht_am', 'Kommentar', 'Token', 'Herkunft'];
+  'Quelle', 'Eingereicht_von', 'Eingereicht_am', 'Kommentar', 'Token', 'Herkunft', 'Dauer'];
 const KEYMAP = { ID: 'id', Titel: 't', Interpret: 'a', Lead: 'lead', BPM: 'bpm', BPM_Quelle: 'bpmSrc', Einschaetzung: 'st', Notiz: 'note',
   MP3: 'mp3', MIDI: 'midi', Aktion: 'act', Medley: 'medley', Quelle: 'src', Eingereicht_von: 'byName', Eingereicht_am: 'at',
-  Kommentar: 'comment', Token: 'token', Herkunft: 'origin' };
+  Kommentar: 'comment', Token: 'token', Herkunft: 'origin', Dauer: 'dur' };
 const ABLAUF_COLS = ['Bereich', 'Set', 'Pos', 'ID', 'Titel'];
 const STIMMEN_COLS = ['ID', 'Token', 'Name', 'Wert', 'Zeit'];
 const FREMD_COLS = ['ArchivID', 'Band', 'Anlass', 'Eingelesen_am', 'Pos', 'Titel', 'Interpret', 'Notiz', 'Uebernommen_als'];
@@ -65,6 +65,8 @@ function rows_(name, cols) {
 function writeAll_(name, cols, objs) {
   const sh = sheet_(name, cols);
   const n = sh.getLastRow();
+  // Kopfzeile immer aktuell halten (neue Spalten werden so automatisch ergänzt)
+  sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
   if (n > 1) sh.getRange(2, 1, n - 1, cols.length).clearContent();
   if (!objs.length) return;
   const rg = sh.getRange(2, 1, objs.length, cols.length);
@@ -104,7 +106,7 @@ function rowFromSong_(id, s) {
     ID: id, Titel: s.t || '', Interpret: s.a || '', Lead: s.lead || '', BPM: s.bpm || '', BPM_Quelle: s.bpmSrc || '',
     Einschaetzung: s.st || '', Notiz: s.note || '', MP3: s.mp3 ? 'ja' : '', MIDI: s.midi ? 'ja' : '', Aktion: s.act || '',
     Medley: (s.medley || []).join('\n'), Quelle: s.src || '', Eingereicht_von: s.byName || '', Eingereicht_am: s.at ? new Date(Number(s.at)) : '',
-    Kommentar: s.comment || '', Token: s.token || '', Herkunft: s.origin || ''
+    Kommentar: s.comment || '', Token: s.token || '', Herkunft: s.origin || '', Dauer: s.dur || ''
   };
 }
 function readSongs_() {
@@ -295,7 +297,8 @@ function submitSuggestion(key, token, data) {
   return withLock_(() => {
     const songs = readSongs_();
     const id = newId_('e');
-    songs[id] = { t, a, lead: clean_(data.lead, 60), comment: c, bpm, bpmSrc, src: 'einreichung', byName: u.name, at: Date.now(), token: u.token };
+    const dur = validDur_(data.dur) ? String(data.dur) : '';
+    songs[id] = { t, a, lead: clean_(data.lead, 60), comment: c, bpm, bpmSrc, dur, src: 'einreichung', byName: u.name, at: Date.now(), token: u.token };
     writeSongs_(songs);
     return { id, bpm, bpmSrc };
   });
@@ -309,6 +312,7 @@ function editOwnSuggestion(key, token, id, data) {
     s.t = clean_(data.t) || s.t; s.a = clean_(data.a) || s.a; s.lead = clean_(data.lead, 60); s.comment = clean_(data.comment, 1000) || s.comment;
     const b = clean_(data.bpm, 20).replace(/[^0-9]/g, '');
     if (b !== String(s.bpm || '')) { s.bpm = b; s.bpmSrc = data.bpmSrc === 'Deezer' && b ? 'Deezer' : ''; }
+    if (validDur_(data.dur)) s.dur = String(data.dur);
     writeSongs_(songs); return true;
   });
 }
@@ -343,14 +347,24 @@ function vote(key, token, id, value) {
 // ---------------- BPM ----------------
 // Die BPM-Suche läuft im Browser des Admins (Googles Sicherheitsprogramm erlaubt dem Skript keine externen Abrufe).
 function saveBpms(key, map, src) {
+  const m = {}; Object.keys(map || {}).forEach(id => m[id] = { bpm: map[id] });
+  return saveFields(key, m, src);
+}
+/** Mehrere Songs auf einmal ergänzen: map = { id: { bpm?, dur? } } */
+function saveFields(key, map, src) {
   needAdmin_(key);
   return withLock_(() => {
     const songs = readSongs_(); let n = 0;
-    Object.keys(map || {}).forEach(id => { if (songs[id] && map[id]) { songs[id].bpm = String(map[id]); songs[id].bpmSrc = clean_(src, 30) || 'automatisch'; n++; } });
+    Object.keys(map || {}).forEach(id => {
+      const s = songs[id], v = map[id] || {}; if (!s) return;
+      if (v.bpm) { s.bpm = String(v.bpm); s.bpmSrc = clean_(src, 30) || 'automatisch'; n++; }
+      if (v.dur && validDur_(v.dur)) { s.dur = String(v.dur); n++; }
+    });
     if (n) writeSongs_(songs);
     return n;
   });
 }
+function validDur_(d) { return /^\d{1,2}:\d{2}$/.test(String(d)) || String(d) === 'prüfen'; }
 
 // ---------------- Admin: Fremdsetlisten ----------------
 function readArchive_() {

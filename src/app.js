@@ -46,7 +46,7 @@ function cardHTML(id,no,inSet,inPool){
   const neu=isNew(s);
   const cls=(s.src==="setlist"&&!s.st?"setlist":(s.st||""))+(s.src==="einreichung"?" sugg":"")+(neu?" neu":"");
   const bpmT=s.bpm?`<span class="bpm${s.bpmSrc?" ki":""}" title="${s.bpmSrc?"BPM automatisch ("+esc(s.bpmSrc)+") – bitte prüfen":"BPM"}">${esc(s.bpm)}</span>`:(s.src==="einreichung"?'<span class="bpm" title="BPM noch offen">?</span>':"");
-  const right=[neu?'<span class="badge-neu">NEU</span>':"",s.act?`<span class="tag" title="Aktion">${esc(actLabel(s.act))}</span>`:"",bpmT,s.st?`<span class="pill ${esc(s.st)}">${esc(s.st)}</span>`:"",addBtn].join("");
+  const right=[neu?'<span class="badge-neu">NEU</span>':"",s.act?`<span class="tag" title="Aktion">${esc(actLabel(s.act))}</span>`:"",bpmT,durState(s)==="ok"?`<span class="dur" title="Spieldauer">${esc(s.dur)}</span>`:durState(s)==="check"?'<span class="pill durchk" title="Spieldauer bitte prüfen">Dauer prüfen</span>':"",s.st?`<span class="pill ${esc(s.st)}">${esc(s.st)}</span>`:"",addBtn].join("");
   const tog=k=>canWrite?`<button type="button" class="tog ${k}${s[k]?" on":""}" data-tog="${k}" data-id="${id}" aria-pressed="${!!s[k]}" title="${k==="mp3"?"Als MP3/Playback markieren":"Als MIDI markieren"}">${k==="mp3"?"MP3":"MIDI"}</button>`:(s[k]?`<span class="tog ${k} on">${k==="mp3"?"MP3":"MIDI"}</span>`:"");
   const fmt=`<span class="fmt">${tog("mp3")}${tog("midi")}</span>`;
   const sub=[s.lead?`<span class="lead">${esc(s.lead)}</span>`:"",s.a?`<span>${esc(s.a)}</span>`:"",s.note?`<span>${esc(s.note)}</span>`:"",isAdmin&&s.origin?`<span class="origin">aus: ${esc(s.origin)}</span>`:"",fmt].filter(Boolean).join("");
@@ -81,19 +81,20 @@ function render(){
   $("#poolCount").textContent=songCount(pids)+" Songs";
   const nNew=pids.filter(id=>isNew(songs[id])).length;
   $("#newCount").textContent=nNew===1?"1 neuer Vorschlag":nNew+" neue Vorschläge";$("#newCount").classList.toggle("show",nNew>0);
-  let total=0,proz=0;
+  let total=0,proz=0,allSec=0,allOpen=0;
   $("#sets").innerHTML=layout.sets.map((st,i)=>{
     let n=0;const cards=st.ids.map(id=>{if(!isProsit(id))n++;return cardHTML(id,isProsit(id)?"":String(n).padStart(2,"0"),true);}).join("");
     total+=n;proz+=st.ids.length-n;
-    return `<div class="setbox${narrow&&activeTab!=="set-"+i?" off":""}" data-setbox="${i}"><div class="sethead"><input aria-label="Name von ${esc(st.name)}" data-set="${i}" value="${esc(st.name)}"${canWrite?"":" readonly"}><span class="meta">${n} Songs · ${st.ids.length-n} Prosit</span><span class="spacer"></span>${canWrite?`<button type="button" data-prosit-start="${i}">+ Prosit Anfang</button><button type="button" data-prosit-end="${i}">+ Prosit Ende</button>`:""}${canWrite&&layout.sets.length>1?`<button type="button" data-delset="${i}" title="Set entfernen – Songs wandern in den Wartebereich">Set entfernen</button>`:""}</div><div class="list ${st.ids.length?"":"empty"}" data-zone="set" data-set="${i}">${cards}</div></div>`;
+    const D=setDuration(st.ids); allSec+=D.sec; allOpen+=D.open;
+    return `<div class="setbox${narrow&&activeTab!=="set-"+i?" off":""}" data-setbox="${i}"><div class="sethead"><input aria-label="Name von ${esc(st.name)}" data-set="${i}" value="${esc(st.name)}"${canWrite?"":" readonly"}><span class="meta">${n} Songs · ${st.ids.length-n} Prosit · <b title="inkl. ${st.ids.length-n}× Prosit à 1,5 Min">≈ ${fmtTotal(D.sec)}</b>${D.open?` <span class="pill durchk" title="Ohne diese Titel gerechnet">+ ${D.open}× Dauer prüfen</span>`:""}</span><span class="spacer"></span>${canWrite?`<button type="button" data-prosit-start="${i}">+ Prosit Anfang</button><button type="button" data-prosit-end="${i}">+ Prosit Ende</button>`:""}${canWrite&&layout.sets.length>1?`<button type="button" data-delset="${i}" title="Set entfernen – Songs wandern in den Wartebereich">Set entfernen</button>`:""}</div><div class="list ${st.ids.length?"":"empty"}" data-zone="set" data-set="${i}">${cards}</div></div>`;
   }).join("");
-  $("#setCount").textContent=`${total} Songs in ${layout.sets.length} Sets`;
+  $("#setCount").textContent=`${total} Songs in ${layout.sets.length} Sets · ≈ ${fmtTotal(allSec)} gesamt`+(allOpen?` (+ ${allOpen}× prüfen)`:"");
   $("#wait").innerHTML=layout.wait.map(id=>cardHTML(id)).join("");$("#wait").classList.toggle("empty",layout.wait.length===0);
   $("#waitCount").textContent=songCount(layout.wait)+" Songs";
   const inSet=layout.sets.flatMap(s=>s.ids).filter(id=>songs[id]);
   const neu=inSet.filter(id=>songs[id].src!=="setlist").length;
   const nMp3=inSet.filter(id=>songs[id].mp3).length,nMidi=inSet.filter(id=>songs[id].midi).length,nNone=inSet.filter(id=>!songs[id].mp3&&!songs[id].midi).length;
-  $("#stats").innerHTML=`<span>Setlist <b>${total}</b> Songs</span><span>davon neu <b>${neu}</b></span><span>MP3 <b>${nMp3}</b></span><span>MIDI <b>${nMidi}</b></span><span>ohne Format <b>${nNone}</b></span><span>Prosit <b>${proz}</b></span><span>Warten <b>${songCount(layout.wait)}</b></span><span>Vorschläge <b>${songCount(pids)}</b></span>`;
+  $("#stats").innerHTML=`<span>Setlist <b>${total}</b> Songs</span><span>davon neu <b>${neu}</b></span><span>MP3 <b>${nMp3}</b></span><span>MIDI <b>${nMidi}</b></span><span>ohne Format <b>${nNone}</b></span><span>Prosit <b>${proz}</b></span><span>Spielzeit <b>≈ ${fmtTotal(allSec)}</b>${allOpen?` (+${allOpen} prüfen)`:""}</span><span>Warten <b>${songCount(layout.wait)}</b></span><span>Vorschläge <b>${songCount(pids)}</b></span>`;
   document.body.classList.toggle("ro",!canWrite);
   renderTabs(pids);
   if(canWrite&&window.Sortable) wireSortable();
@@ -190,7 +191,7 @@ function openEdit(id){
   if(!canWrite||isProsit(id)) return;
   editId=id; const s=songs[id]||{};
   $("#editTitle").textContent=!songs[id]?"Neuer Song":"Song bearbeiten";
-  $("#fT").value=s.t||"";$("#fA").value=s.a||"";$("#fL").value=s.lead||"";$("#fB").value=s.bpm||"";$("#fS").value=s.st||"";$("#fN").value=s.note||"";$("#fC").value=s.comment||"";$("#fMp3").checked=!!s.mp3;$("#fMidi").checked=!!s.midi;
+  $("#fT").value=s.t||"";$("#fA").value=s.a||"";$("#fL").value=s.lead||"";$("#fB").value=s.bpm||"";$("#fD").value=s.dur||(isMedleyish(s)?"prüfen":"");$("#fS").value=s.st||"";$("#fN").value=s.note||"";$("#fC").value=s.comment||"";$("#fMp3").checked=!!s.mp3;$("#fMidi").checked=!!s.midi;
   $("#fInfo").textContent=[s.byName?"Vorschlag von "+s.byName+(s.at?" ("+new Date(Number(s.at)).toLocaleDateString("de-DE")+")":""):"",s.origin?"Herkunft: "+s.origin:"",s.bpmSrc?"BPM-Quelle: "+s.bpmSrc:""].filter(Boolean).join(" · ");
   $("#delBtn").hidden=!songs[id]; $("#fB").dataset.src="";
   $("#edit").showModal();
@@ -199,7 +200,9 @@ $("#editForm").addEventListener("submit",async e=>{
   e.preventDefault();
   const t=$("#fT").value.trim(); if(!t) return;
   const old=songs[editId]||{}; const bpm=$("#fB").value.trim();
-  const patch={t,a:$("#fA").value.trim(),lead:$("#fL").value.trim(),bpm,bpmSrc:bpm===String(old.bpm||"")?(old.bpmSrc||""):($("#fB").dataset.src&&bpm?$("#fB").dataset.src:""),st:$("#fS").value,note:$("#fN").value.trim(),comment:$("#fC").value.trim(),mp3:$("#fMp3").checked,midi:$("#fMidi").checked};
+  let dur=$("#fD").value.trim().replace(/[.,]/,":"); if(/^\d{1,2}$/.test(dur)) dur=dur+":00"; if(/^\d{1,2}:\d$/.test(dur)) dur=dur.replace(/:(\d)$/,":0$1");
+  if(dur&&!/^\d{1,2}:\d{2}$/.test(dur)&&dur!=="prüfen"){$("#fInfo").textContent="Spieldauer bitte als Min:Sek, z. B. 3:45 – oder „prüfen“";return;}
+  const patch={dur,t,a:$("#fA").value.trim(),lead:$("#fL").value.trim(),bpm,bpmSrc:bpm===String(old.bpm||"")?(old.bpmSrc||""):($("#fB").dataset.src&&bpm?$("#fB").dataset.src:""),st:$("#fS").value,note:$("#fN").value.trim(),comment:$("#fC").value.trim(),mp3:$("#fMp3").checked,midi:$("#fMidi").checked};
   if(!songs[editId]){patch.src="vorschlag";patch.byName=me.name||"Ralf";patch.at=Date.now();}
   songs={...songs,[editId]:Object.assign({},old,patch)};
   if(!old.t&&!layout.pool.includes(editId)) layout.pool.unshift(editId);
@@ -214,6 +217,10 @@ $("#delBtn").onclick=async()=>{
   const n={...songs};delete n[id];songs=n;render();
   busy++;try{await api("deleteSong",ADMIN_KEY,id);setStatus("Gelöscht");}catch(e){setStatus("Löschen fehlgeschlagen: "+e.message,true);}finally{busy--;}
 };
+$("#fDur").onclick=async()=>{const t=$("#fT").value.trim();if(!t)return;$("#fInfo").textContent="Suche Spieldauer …";
+  const r=await clientTrack(t,$("#fA").value.trim(),false);
+  if(r.dur){$("#fD").value=r.dur;$("#fInfo").textContent="Gefunden: "+r.dur+" (Deezer, Studioversion) – bitte prüfen";}
+  else{$("#fD").value="prüfen";$("#fInfo").innerHTML="Nicht eindeutig gefunden – bitte selbst eintragen. "+`<a href="https:\/\/www.google.com/search?q=${encodeURIComponent(t+" "+$("#fA").value.trim()+" Länge")}" target="_blank" rel="noopener">Im Web nachsehen</a>`;}};
 $("#fBpm").onclick=async()=>{const t=$("#fT").value.trim(),a=$("#fA").value.trim();if(!t)return;$("#fInfo").textContent="Suche BPM …";
   const b=await clientBpm(t,a);
   if(b){$("#fB").value=b;$("#fInfo").textContent="Gefunden: "+b+" BPM (Deezer) – bitte prüfen";$("#fB").dataset.src="Deezer";}
@@ -231,24 +238,47 @@ function jsonp(url,ms){return new Promise((res,rej)=>{
   sc.src=url+(url.includes("?")?"&":"?")+"output=jsonp&callback="+cb; document.head.appendChild(sc);
 });}
 function norm(x){return String(x||"").toLowerCase().replace(/\(.*?\)|\[.*?\]|feat\..*$|ft\..*$/g,"").replace(/[^a-z0-9äöüß]+/g," ").trim();}
-async function clientBpm(t,a){
+function compact(x){return norm(x).replace(/ /g,"");}
+function lev(a,b){if(a===b)return 0;const m=a.length,n=b.length;if(!m||!n)return m||n;let p=Array.from({length:n+1},(_,j)=>j);for(let i=1;i<=m;i++){const c=[i];for(let j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c;}return p[n];}
+function titleMatch(want,got){const a=compact(want),b=compact(got);if(!a||!b)return false;if(a===b)return true;if(a.length>=6&&(b.startsWith(a)||a.startsWith(b)))return true;return a.length>=8&&lev(a,b)<=2;}
+function artistMatch(want,got){if(!want)return true;const g=compact(got);return norm(want).split(" ").filter(w=>w.length>2&&!["the","und","and","feat","vs"].includes(w)).some(w=>g.includes(w));}
+const PROSIT_SEC=90;
+function fmtDur(sec){sec=Math.round(sec);return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0");}
+function durSec(s){if(!s)return null;const m=String(s.dur||"").match(/^(\d{1,2}):(\d{2})$/);return m?(+m[1])*60+(+m[2]):null;}
+function isMedleyish(s){return !!(s&&((s.medley&&s.medley.length)||/medley|\bmix\b|mashup/i.test(s.t||"")||String(s.bpm||"").toLowerCase()==="medley"));}
+function durState(s){if(!s)return "";if(durSec(s)!=null)return "ok";if(s.dur==="prüfen"||isMedleyish(s))return "check";return "";}
+function fmtTotal(sec){const m=Math.round(sec/60);return m>=60?Math.floor(m/60)+":"+String(m%60).padStart(2,"0")+" h":m+" Min";}
+function setDuration(ids){let sec=0,open=0;ids.forEach(id=>{if(isProsit(id)){sec+=PROSIT_SEC;return;}const d=durSec(songs[id]);if(d!=null)sec+=d;else open++;});return {sec,open};}
+async function clientTrack(t,a,wantBpm){
   const base="https:\/\/api.deezer.com";
   const q=a?`artist:"${a}" track:"${t}"`:t;
+  const out={bpm:null,dur:null,exact:false};
   try{
     let r=await jsonp(`${base}/search?limit=10&q=${encodeURIComponent(q)}`);
     let list=(r&&r.data)||[];
     if(!list.length&&a){r=await jsonp(`${base}/search?limit=10&q=${encodeURIComponent(t+" "+a)}`);list=(r&&r.data)||[];}
-    const nt=norm(t);
-    list.sort((x,y)=>(norm(y.title)===nt)-(norm(x.title)===nt));
-    for(const hit of list.slice(0,4)){
-      const d=await jsonp(`${base}/track/${hit.id}`);
-      const n=Math.round(Number(d&&d.bpm)); if(n>40&&n<260) return n;
+    const good=list.filter(h=>titleMatch(t,h.title)&&artistMatch(a,h.artist&&h.artist.name));
+    const pick=good.find(h=>!/live|remix|edit|mix|version|karaoke|instrumental/i.test(h.title+" "+(h.title_version||"")))||good[0];
+    if(pick&&pick.duration){out.dur=fmtDur(pick.duration);out.exact=true;}
+    if(wantBpm){
+      const cands=(good.length?good:list).slice(0,4);
+      for(const hit of cands){const d=await jsonp(`${base}/track/${hit.id}`);const n=Math.round(Number(d&&d.bpm));if(n>40&&n<260){out.bpm=n;break;}}
     }
   }catch(e){}
-  return null;
+  return out;
+}
+async function clientBpm(t,a){return (await clientTrack(t,a,true)).bpm;}
+function openDurIds(){return Object.keys(songs).filter(id=>!songs[id].dur&&!isMedleyish(songs[id]));}
+async function fillOpenDurs(){
+  const ids=openDurIds(); if(!ids.length) return;
+  const map={}; let i=0,found=0;
+  for(const id of ids){i++;setStatus(`Suche Spieldauer ${i}/${ids.length}: ${songs[id].t}`);const r=await clientTrack(songs[id].t,songs[id].a,false);map[id]={dur:r.dur||"prüfen"};if(r.dur)found++;await new Promise(z=>setTimeout(z,150));}
+  busy++;try{await api("saveFields",ADMIN_KEY,map,"Deezer");setStatus(`Spieldauer: ${found} von ${ids.length} gefunden, ${ids.length-found}× „prüfen“`);}catch(e){setStatus("Spieldauer nicht gespeichert: "+e.message,true);}finally{busy--;}
+  await load(true);
 }
 function openBpmIds(){return Object.keys(songs).filter(id=>songs[id].src!=="setlist"&&!songs[id].bpm&&!(songs[id].medley&&songs[id].medley.length));}
-function updBpmBtn(){const n=isAdmin?openBpmIds().length:0;$("#bpmBtn").hidden=!n;$("#bpmBtn").textContent=`BPM ergänzen (${n})`;}
+function updBpmBtn(){const n=isAdmin?openBpmIds().length:0;$("#bpmBtn").hidden=!n;$("#bpmBtn").textContent=`BPM ergänzen (${n})`;
+  const d=isAdmin?openDurIds().length:0;$("#durBtn").hidden=!d;$("#durBtn").textContent=`Spieldauer ergänzen (${d})`;}
 async function fillOpenBpms(){
   const ids=openBpmIds(); if(!ids.length) return;
   const map={}; let i=0;
@@ -275,7 +305,7 @@ $("#suggForm").addEventListener("submit",async e=>{
   try{
     if(suggId) await api("editOwnSuggestion",ADMIN_KEY,me.token,suggId,data);
     else{
-      if(!data.bpm){$("#sMsg").textContent="Suche BPM …";const b=await clientBpm(data.t,data.a);if(b){data.bpm=String(b);data.bpmSrc="Deezer";}}
+      $("#sMsg").textContent="Suche BPM und Spieldauer …";const tr=await clientTrack(data.t,data.a,!data.bpm);if(!data.bpm&&tr.bpm){data.bpm=String(tr.bpm);data.bpmSrc="Deezer";}data.dur=tr.dur||"prüfen";
       $("#sMsg").textContent="Speichere …";
       await api("submitSuggestion",ADMIN_KEY,me.token,data);setStatus(data.bpmSrc?`Danke – eingereicht (BPM ${data.bpm} automatisch ermittelt)`:"Danke – Vorschlag eingereicht");
     }
@@ -327,6 +357,7 @@ document.addEventListener("click",e=>{
   layout.wait=[...layout.wait,...s.ids.filter(x=>!isProsit(x))];layout.sets.splice(i,1);render();saveLayout();
 });
 $("#bpmBtn").onclick=()=>{if(isAdmin)fillOpenBpms();};
+$("#durBtn").onclick=()=>{if(isAdmin)fillOpenDurs();};
 $("#addSet").onclick=()=>{if(!canWrite||!layout)return;layout.sets.push({name:"Set "+(layout.sets.length+1),ids:[]});render();saveLayout();};
 $("#addSong").onclick=()=>{if(canWrite&&layout)openEdit(uid("n"));};
 ["pointerdown","mousedown","touchstart"].forEach(t=>document.addEventListener(t,e=>{if(e.target.closest&&e.target.closest(".card button, .card summary"))e.stopPropagation();},{capture:true,passive:true}));
