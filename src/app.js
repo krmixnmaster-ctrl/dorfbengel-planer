@@ -24,9 +24,11 @@ function isSugg(s){return s&&s.src!=="setlist";}
 
 // ---------- Identität (nur auf diesem Gerät) ----------
 const APP_URL="https:\/\/script.google.com/macros/s/AKfycbyKl6w7HwpkeM6EG9OKNtV_PeJh3jKI9vujjekm_y8NNlM0GYAdizr25KGw19aV7_F3/exec";
-let canContribute=false,members=[];
-function getUrlToken(){return new Promise(res=>{let done=false;const fin=v=>{if(!done){done=true;res(String(v||"").replace(/[^A-Za-z0-9]/g,""));}};
-  try{google.script.url.getLocation(l=>fin(((l&&l.parameter)||{}).u));}catch(e){fin("");}setTimeout(()=>fin(""),4000);});}
+let canContribute=false,members=[],bandId="",band={id:"dorfbengel",name:"Dorfbengel",prosit:true,prositSec:90},bands=[],apiOld=false;
+function lsGet(k){try{return localStorage.getItem(k)||"";}catch(e){return "";}}
+function lsSet(k,v){try{localStorage.setItem(k,v);}catch(e){}}
+function getUrlParams(){return new Promise(res=>{let done=false;const fin=p=>{if(!done){done=true;p=p||{};res({u:String(p.u||"").replace(/[^A-Za-z0-9]/g,""),b:String(p.b||"").replace(/[^a-z0-9-]/g,"")});}};
+  try{google.script.url.getLocation(l=>fin((l&&l.parameter)||{}));}catch(e){fin({});}setTimeout(()=>fin({}),4000);});}
 function needUser(){if(canContribute) return true; setStatus("Zum Vorschlagen und Abstimmen bitte deinen persönlichen Link von Ralf verwenden.",true); return false;}
 
 // ---------- Karten ----------
@@ -40,7 +42,7 @@ function votersHTML(id){
   return `<div class="voters">${parts.join(" · ")}</div>`;
 }
 function cardHTML(id,no,inSet,inPool){
-  const addBtn=inSet&&canWrite?`<button type="button" class="mini" data-prosit-after="${id}" title="Prosit direkt nach diesem Titel einfügen">+ Prosit</button>`:"";
+  const addBtn=inSet&&canWrite&&band.prosit?`<button type="button" class="mini" data-prosit-after="${id}" title="Prosit direkt nach diesem Titel einfügen">+ Prosit</button>`:"";
   if(isProsit(id)) return `<div class="card prosit" data-id="${id}"><span class="no">${no??""}</span><span class="tt">Ein Prosit</span><span class="right"><span class="tag">ALLE</span>${addBtn}${canWrite?`<button type="button" class="mini" data-prosit-del="${id}" title="Diesen Prosit entfernen" aria-label="Prosit entfernen">✕</button>`:""}</span></div>`;
   const s=songs[id]; if(!s) return "";
   const neu=isNew(s);
@@ -86,7 +88,7 @@ function render(){
     let n=0;const cards=st.ids.map(id=>{if(!isProsit(id))n++;return cardHTML(id,isProsit(id)?"":String(n).padStart(2,"0"),true);}).join("");
     total+=n;proz+=st.ids.length-n;
     const D=setDuration(st.ids); allSec+=D.sec; allOpen+=D.open;
-    return `<div class="setbox${narrow&&activeTab!=="set-"+i?" off":""}" data-setbox="${i}"><div class="sethead"><input aria-label="Name von ${esc(st.name)}" data-set="${i}" value="${esc(st.name)}"${canWrite?"":" readonly"}><span class="meta">${n} Songs · ${st.ids.length-n} Prosit · <b title="inkl. ${st.ids.length-n}× Prosit à 1,5 Min">≈ ${fmtTotal(D.sec)}</b>${D.open?` <span class="pill durchk" title="Ohne diese Titel gerechnet">+ ${D.open}× Dauer prüfen</span>`:""}</span><span class="spacer"></span>${canWrite?`<button type="button" data-prosit-start="${i}">+ Prosit Anfang</button><button type="button" data-prosit-end="${i}">+ Prosit Ende</button>`:""}${canWrite&&layout.sets.length>1?`<button type="button" data-delset="${i}" title="Set entfernen – Songs wandern in den Wartebereich">Set entfernen</button>`:""}</div><div class="list ${st.ids.length?"":"empty"}" data-zone="set" data-set="${i}">${cards}</div></div>`;
+    return `<div class="setbox${narrow&&activeTab!=="set-"+i?" off":""}" data-setbox="${i}"><div class="sethead"><input aria-label="Name von ${esc(st.name)}" data-set="${i}" value="${esc(st.name)}"${canWrite?"":" readonly"}><span class="meta">${n} Songs · ${st.ids.length-n} Prosit · <b title="inkl. ${st.ids.length-n}× Prosit à 1,5 Min">≈ ${fmtTotal(D.sec)}</b>${D.open?` <span class="pill durchk" title="Ohne diese Titel gerechnet">+ ${D.open}× Dauer prüfen</span>`:""}</span><span class="spacer"></span>${canWrite&&band.prosit?`<button type="button" data-prosit-start="${i}">+ Prosit Anfang</button><button type="button" data-prosit-end="${i}">+ Prosit Ende</button>`:""}${canWrite&&layout.sets.length>1?`<button type="button" data-delset="${i}" title="Set entfernen – Songs wandern in den Wartebereich">Set entfernen</button>`:""}</div><div class="list ${st.ids.length?"":"empty"}" data-zone="set" data-set="${i}">${cards}</div></div>`;
   }).join("");
   $("#setCount").textContent=`${total} Songs in ${layout.sets.length} Sets · ≈ ${fmtTotal(allSec)} gesamt`+(allOpen?` (+ ${allOpen}× prüfen)`:"");
   $("#wait").innerHTML=layout.wait.map(id=>cardHTML(id)).join("");$("#wait").classList.toggle("empty",layout.wait.length===0);
@@ -145,11 +147,11 @@ function collect(){
 let layoutChain=Promise.resolve();
 function saveLayout(){
   const snap=JSON.parse(JSON.stringify(layout)); setStatus("Speichere …"); busy++;
-  layoutChain=layoutChain.then(()=>api("saveLayout",ADMIN_KEY,snap)).then(()=>setStatus("Gespeichert")).catch(e=>setStatus("Nicht gespeichert: "+e.message,true)).finally(()=>busy--);
+  layoutChain=layoutChain.then(()=>api("saveLayout",ADMIN_KEY,bandId,snap)).then(()=>setStatus("Gespeichert")).catch(e=>setStatus("Nicht gespeichert: "+e.message,true)).finally(()=>busy--);
 }
 async function saveSongPatch(id,patch){
   busy++; setStatus("Speichere …");
-  try{await api("saveSong",ADMIN_KEY,id,patch);setStatus("Gespeichert");}
+  try{await api("saveSong",ADMIN_KEY,bandId,id,patch);setStatus("Gespeichert");}
   catch(e){setStatus("Nicht gespeichert: "+e.message,true);}
   finally{busy--;}
 }
@@ -158,7 +160,7 @@ async function saveSongPatch(id,patch){
 async function load(silent){
   if(!silent) setStatus("Lade …");
   try{
-    const raw=await api("getData",ADMIN_KEY,me.token);
+    const raw=await api("getData",ADMIN_KEY,me.token,bandId);
     if(raw==null) throw new Error("Keine Antwort vom Server");
     const d=typeof raw==="string"?JSON.parse(raw):raw;
     lastLoad=Date.now();
@@ -171,14 +173,21 @@ function apply(d){
   isAdmin=!!d.admin; canWrite=isAdmin;
   songs=d.songs||{}; layout=d.layout; votes=d.votes||{}; myVotes=d.myVotes||{}; archive=d.archive||[]; mailTo=d.mailTo||""; 
   me.name=d.me?d.me.name:""; canContribute=!!d.me; members=d.members||[];
-  $("#addSong").hidden=!canWrite;$("#addSet").hidden=!canWrite;$("#archBtn").hidden=!isAdmin;$("#memBtn").hidden=!isAdmin;$("#suggBtn").hidden=!canContribute;updBpmBtn();
+  apiOld=!(d.api>=3); if(apiOld){canWrite=false;canContribute=false;}
+  if(d.band){band=d.band;bandId=d.band.id;if(isAdmin)lsSet("db_band",bandId);}
+  bands=d.bands||[];
+  $("#bandTitle").textContent=band.name+" · Setlist"; document.title=band.name+" Setlist-Planer";
+  renderBandSel();
+  $("#addSong").hidden=!canWrite;$("#addSet").hidden=!canWrite;$("#archBtn").hidden=!isAdmin;$("#impBtn").hidden=!canWrite;$("#memBtn").hidden=!isAdmin;$("#suggBtn").hidden=!canContribute;updBpmBtn();
   $("#meBtn").hidden=!me.name; $("#meBtn").textContent="👤 "+me.name;
   document.body.classList.toggle("admin",isAdmin); $("#moreBtn").hidden=!isAdmin;
   if(!isAdmin){
     $("#setHint").textContent="Aktuelle Setlist – nur Ansicht. Änderungen macht Ralf.";
     $("#poolHint").textContent=canContribute?"Neue Songs über „+ Vorschlag einreichen“. Mit 👍 / 👎 abstimmen. Die Setlist selbst ändert nur Ralf.":"Nur Ansicht. Zum Vorschlagen und Abstimmen deinen persönlichen Link von Ralf verwenden.";
   }
-  banner(!isAdmin&&!canContribute?(me.token?"Dieser persönliche Link ist nicht mehr gültig – bitte bei Ralf einen neuen holen. Bis dahin: nur Ansicht.":"Nur Ansicht – zum Vorschlagen und Abstimmen bitte deinen persönlichen Link von Ralf verwenden."):"");
+  if(apiOld&&!isAdmin){banner("Die App wird gerade aktualisiert – Vorschlagen und Abstimmen sind kurz nicht möglich.");}
+  else if(apiOld&&isAdmin){banner("Server-Teil veraltet: Bitte die neue Code.gs im Apps-Script-Editor einspielen und „Neue Version“ bereitstellen. Bis dahin nur Ansicht.");}
+  else banner(!isAdmin&&!canContribute?(me.token?"Dieser persönliche Link ist nicht mehr gültig – bitte bei Ralf einen neuen holen. Bis dahin: nur Ansicht.":"Nur Ansicht – zum Vorschlagen und Abstimmen bitte deinen persönlichen Link von Ralf verwenden."):"");
   if($("#memDlg").open) renderMembers();
   render(); if(!applied){applied=true;setStatus(isAdmin?"Admin-Modus":"");}
   if($("#archDlg").open) renderArchive();
@@ -215,7 +224,7 @@ $("#delBtn").onclick=async()=>{
   const id=editId; $("#edit").close();
   layout.pool=layout.pool.filter(x=>x!==id);layout.wait=layout.wait.filter(x=>x!==id);layout.sets.forEach(s=>s.ids=s.ids.filter(x=>x!==id));
   const n={...songs};delete n[id];songs=n;render();
-  busy++;try{await api("deleteSong",ADMIN_KEY,id);setStatus("Gelöscht");}catch(e){setStatus("Löschen fehlgeschlagen: "+e.message,true);}finally{busy--;}
+  busy++;try{await api("deleteSong",ADMIN_KEY,bandId,id);setStatus("Gelöscht");}catch(e){setStatus("Löschen fehlgeschlagen: "+e.message,true);}finally{busy--;}
 };
 $("#fDur").onclick=async()=>{const t=$("#fT").value.trim();if(!t)return;$("#fInfo").textContent="Suche Spieldauer …";
   const r=await clientTrack(t,$("#fA").value.trim(),false);
@@ -242,13 +251,13 @@ function compact(x){return norm(x).replace(/ /g,"");}
 function lev(a,b){if(a===b)return 0;const m=a.length,n=b.length;if(!m||!n)return m||n;let p=Array.from({length:n+1},(_,j)=>j);for(let i=1;i<=m;i++){const c=[i];for(let j=1;j<=n;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c;}return p[n];}
 function titleMatch(want,got){const a=compact(want),b=compact(got);if(!a||!b)return false;if(a===b)return true;if(a.length>=6&&(b.startsWith(a)||a.startsWith(b)))return true;return a.length>=8&&lev(a,b)<=2;}
 function artistMatch(want,got){if(!want)return true;const g=compact(got);return norm(want).split(" ").filter(w=>w.length>2&&!["the","und","and","feat","vs"].includes(w)).some(w=>g.includes(w));}
-const PROSIT_SEC=90;
+
 function fmtDur(sec){sec=Math.round(sec);return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0");}
 function durSec(s){if(!s)return null;const m=String(s.dur||"").match(/^(\d{1,2}):(\d{2})$/);return m?(+m[1])*60+(+m[2]):null;}
 function isMedleyish(s){return !!(s&&((s.medley&&s.medley.length)||/medley|\bmix\b|mashup/i.test(s.t||"")||String(s.bpm||"").toLowerCase()==="medley"));}
 function durState(s){if(!s)return "";if(durSec(s)!=null)return "ok";if(s.dur==="prüfen"||isMedleyish(s))return "check";return "";}
 function fmtTotal(sec){const m=Math.round(sec/60);return m>=60?Math.floor(m/60)+":"+String(m%60).padStart(2,"0")+" h":m+" Min";}
-function setDuration(ids){let sec=0,open=0;ids.forEach(id=>{if(isProsit(id)){sec+=PROSIT_SEC;return;}const d=durSec(songs[id]);if(d!=null)sec+=d;else open++;});return {sec,open};}
+function setDuration(ids){let sec=0,open=0;ids.forEach(id=>{if(isProsit(id)){sec+=(band.prositSec||90);return;}const d=durSec(songs[id]);if(d!=null)sec+=d;else open++;});return {sec,open};}
 async function clientTrack(t,a,wantBpm){
   const base="https:\/\/api.deezer.com";
   const q=a?`artist:"${a}" track:"${t}"`:t;
@@ -273,7 +282,7 @@ async function fillOpenDurs(){
   const ids=openDurIds(); if(!ids.length) return;
   const map={}; let i=0,found=0;
   for(const id of ids){i++;setStatus(`Suche Spieldauer ${i}/${ids.length}: ${songs[id].t}`);const r=await clientTrack(songs[id].t,songs[id].a,false);map[id]={dur:r.dur||"prüfen"};if(r.dur)found++;await new Promise(z=>setTimeout(z,150));}
-  busy++;try{await api("saveFields",ADMIN_KEY,map,"Deezer");setStatus(`Spieldauer: ${found} von ${ids.length} gefunden, ${ids.length-found}× „prüfen“`);}catch(e){setStatus("Spieldauer nicht gespeichert: "+e.message,true);}finally{busy--;}
+  busy++;try{await api("saveFields",ADMIN_KEY,bandId,map,"Deezer");setStatus(`Spieldauer: ${found} von ${ids.length} gefunden, ${ids.length-found}× „prüfen“`);}catch(e){setStatus("Spieldauer nicht gespeichert: "+e.message,true);}finally{busy--;}
   await load(true);
 }
 function openBpmIds(){return Object.keys(songs).filter(id=>songs[id].src!=="setlist"&&!songs[id].bpm&&!(songs[id].medley&&songs[id].medley.length));}
@@ -284,7 +293,7 @@ async function fillOpenBpms(){
   const map={}; let i=0;
   for(const id of ids){i++;setStatus(`Suche BPM ${i}/${ids.length}: ${songs[id].t}`);const b=await clientBpm(songs[id].t,songs[id].a);if(b)map[id]=b;await new Promise(r=>setTimeout(r,250));}
   if(!Object.keys(map).length){setStatus("Keine BPM gefunden – bitte im Song über „Im Web nachsehen“ eintragen",true);return;}
-  busy++;try{const n=await api("saveBpms",ADMIN_KEY,map,"Deezer");setStatus(`${n} von ${ids.length} BPM-Werten gefunden und gespeichert`);}catch(e){setStatus("BPM nicht gespeichert: "+e.message,true);}finally{busy--;}
+  busy++;try{const n=await api("saveBpms",ADMIN_KEY,bandId,map,"Deezer");setStatus(`${n} von ${ids.length} BPM-Werten gefunden und gespeichert`);}catch(e){setStatus("BPM nicht gespeichert: "+e.message,true);}finally{busy--;}
   await load(true);
 }
 
@@ -303,11 +312,11 @@ $("#suggForm").addEventListener("submit",async e=>{
   if(!data.t||!data.a||!data.comment) return;
   $("#sSave").disabled=true; $("#sMsg").textContent="Speichere …";
   try{
-    if(suggId) await api("editOwnSuggestion",ADMIN_KEY,me.token,suggId,data);
+    if(suggId) await api("editOwnSuggestion",ADMIN_KEY,me.token,bandId,suggId,data);
     else{
       $("#sMsg").textContent="Suche BPM und Spieldauer …";const tr=await clientTrack(data.t,data.a,!data.bpm);if(!data.bpm&&tr.bpm){data.bpm=String(tr.bpm);data.bpmSrc="Deezer";}data.dur=tr.dur||"prüfen";
       $("#sMsg").textContent="Speichere …";
-      await api("submitSuggestion",ADMIN_KEY,me.token,data);setStatus(data.bpmSrc?`Danke – eingereicht (BPM ${data.bpm} automatisch ermittelt)`:"Danke – Vorschlag eingereicht");
+      await api("submitSuggestion",ADMIN_KEY,me.token,bandId,data);setStatus(data.bpmSrc?`Danke – eingereicht (BPM ${data.bpm} automatisch ermittelt)`:"Danke – Vorschlag eingereicht");
     }
     $("#sugg").close(); await load(true);
   }catch(err){$("#sMsg").textContent=err.message;}
@@ -317,7 +326,7 @@ $("#sCancel").onclick=()=>$("#sugg").close();
 $("#sDel").onclick=async()=>{
   const b=$("#sDel"); if(b.dataset.c!=="1"){b.dataset.c="1";b.textContent="Wirklich löschen?";setTimeout(()=>{b.dataset.c="";b.textContent="Löschen";},4000);return;}
   b.dataset.c="";b.textContent="Löschen";
-  try{await api("deleteOwnSuggestion",ADMIN_KEY,me.token,suggId);$("#sugg").close();await load(true);setStatus("Vorschlag gelöscht");}catch(err){$("#sMsg").textContent=err.message;}
+  try{await api("deleteOwnSuggestion",ADMIN_KEY,me.token,bandId,suggId);$("#sugg").close();await load(true);setStatus("Vorschlag gelöscht");}catch(err){$("#sMsg").textContent=err.message;}
 };
 $("#meBtn").onclick=()=>setStatus("Du bist als „"+me.name+"“ angemeldet (persönlicher Link).");
 
@@ -330,7 +339,7 @@ document.addEventListener("click",async e=>{
   if(old===1){t.u--;t.up=t.up.filter(x=>x!==me.name);} if(old===-1){t.d--;t.down=t.down.filter(x=>x!==me.name);}
   if(nv===1){t.u++;t.up.push(me.name);} if(nv===-1){t.d++;t.down.push(me.name);}
   myVotes={...myVotes,[id]:nv}; render();
-  busy++;try{await api("vote",ADMIN_KEY,me.token,id,nv);}catch(err){setStatus("Stimme nicht gespeichert: "+err.message,true);}finally{busy--;}
+  busy++;try{await api("vote",ADMIN_KEY,me.token,bandId,id,nv);}catch(err){setStatus("Stimme nicht gespeichert: "+err.message,true);}finally{busy--;}
 },true);
 
 // Klick auf Karte
@@ -383,7 +392,7 @@ $("#q").addEventListener("input",e=>{query=e.target.value.trim().toLowerCase();r
 
 // ---------- Setlist erstellen (PDF) ----------
 /*PDFCODE*/
-function pdfName(){const d=new Date();return `Dorfbengel Setlist ${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}.pdf`;}
+function pdfName(){const d=new Date();return `${band.name} Setlist ${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}.pdf`;}
 function blobB64(blob){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]);r.onerror=rej;r.readAsDataURL(blob);});}
 const isPhone=/iPhone|iPad|Android/i.test(navigator.userAgent);
 const isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
@@ -412,7 +421,7 @@ $("#waBtn").onclick=()=>{
 $("#mailBtn").onclick=()=>{
   try{download();}catch(e){$("#copyMsg").textContent="Download nicht möglich: "+e.message;return;}
   $("#copyMsg").textContent="PDF „"+pdfName()+"“ heruntergeladen";
-  showNext("Mail öffnen und die PDF aus „Downloads“ anhängen (Büroklammer oder per Ziehen).","Mail öffnen","mailto:"+encodeURIComponent(mailTo).replace(/%2C/gi,",").replace(/%40/g,"@")+"?subject="+encodeURIComponent("Dorfbengel Setlist")+"&body="+encodeURIComponent("Hallo zusammen,\n\nanbei die aktuelle Setlist als PDF.\n\nGruß"));
+  showNext("Mail öffnen und die PDF aus „Downloads“ anhängen (Büroklammer oder per Ziehen).","Mail öffnen","mailto:"+encodeURIComponent(mailTo).replace(/%2C/gi,",").replace(/%40/g,"@")+"?subject="+encodeURIComponent(band.name+" Setlist")+"&body="+encodeURIComponent("Hallo zusammen,\n\nanbei die aktuelle Setlist als PDF.\n\nGruß"));
 };
 $("#closeExport").onclick=()=>$("#exportDlg").close();
 
@@ -420,7 +429,14 @@ $("#closeExport").onclick=()=>$("#exportDlg").close();
 let imRows=[];
 function tab(which){$("#tabNew").setAttribute("aria-selected",which==="new");$("#tabArch").setAttribute("aria-selected",which==="arch");$("#paneNew").hidden=which!=="new";$("#paneArch").hidden=which!=="arch";if(which==="arch")renderArchive();}
 $("#tabNew").onclick=()=>tab("new"); $("#tabArch").onclick=()=>tab("arch");
-$("#archBtn").onclick=()=>{if(!isAdmin)return;$("#archDlg").showModal();tab(archive.length?"arch":"new");};
+function imMode(){const r=document.querySelector('input[name="imTarget"]:checked');return r?r.value:"band";}
+function setImMode(m){document.querySelectorAll('input[name="imTarget"]').forEach(r=>r.checked=r.value===m);updImMode();}
+function updImMode(){const m=imMode();document.querySelectorAll(".imBandName").forEach(e=>e.textContent=band.name);
+  $("#imArchFields").hidden=m!=="arch";$("#imBandHint").hidden=m!=="band";$("#imToPoolWrap").hidden=m!=="arch";
+  $("#imSave").textContent=m==="band"?"In "+band.name+" übernehmen":"Im Archiv speichern";$("#imSwap").hidden=false;$("#imLeadBtn").hidden=m!=="band";renderImRows();}
+document.querySelectorAll('input[name="imTarget"]').forEach(r=>r.addEventListener("change",()=>{if(imRows.length&&$("#imText").value.trim()){imRows=imMode()==="band"?parseSetlist($("#imText").value):parseLines($("#imText").value);}updImMode();}));
+$("#archBtn").onclick=()=>{if(!isAdmin)return;$("#archDlg").showModal();setImMode("arch");tab(archive.length?"arch":"new");};
+$("#impBtn").onclick=()=>{if(!isAdmin)return;$("#archDlg").showModal();setImMode("band");tab("new");};
 $("#archClose").onclick=()=>{$("#archDlg").close();};
 const SKIP=/^(set|runde|block|pause|zugabe|prosit|ein prosit|encore|break|intro|outro|ende|setlist)\b[\s\d:.\-–]*$/i;
 function parseLines(text){
@@ -475,16 +491,61 @@ async function ocr(images,msg){
   finally{await w.terminate();}
   return out.join("\n");
 }
+function knownLeads(){
+  const set=new Set(["alle"]); members.forEach(m=>set.add(m.name.toLowerCase()));
+  Object.values(songs).forEach(x=>String(x.lead||"").split(/[+&\/,]| und /).forEach(n=>{n=n.trim().toLowerCase();if(n)set.add(n);}));
+  ["quetsche"].forEach(n=>set.add(n)); return set;
+}
+function isLeadToken(tok,leads){if(!tok)return false;const parts=tok.split(/[+&\/]/).map(x=>x.trim().toLowerCase()).filter(Boolean);return parts.length>0&&parts.every(x=>leads.has(x));}
+function parseSetlist(text){
+  const leads=knownLeads(); const out=[]; let setNo=0,cur=null;
+  const freq={};
+  String(text||"").split(/\r?\n/).forEach(raw=>{const w=raw.replace(/^\s*(\d{1,3}\s*[\.\):\-–]?|[-•*·▪●]+)\s+/,"").trim().split(/\s+/)[0]||"";if(/^[A-ZÄÖÜ][a-zäöüß]+([+&\/][A-ZÄÖÜ][a-zäöüß]+)*$/.test(w))freq[w.toLowerCase()]=(freq[w.toLowerCase()]||0)+1;});
+  Object.keys(freq).forEach(k=>{if(freq[k]>=2&&!["ein","die","der","das","the","i","you","we","my","mr","don"].includes(k))k.split(/[+&\/]/).forEach(x=>leads.add(x));});
+  const newSet=name=>{setNo++;cur=name||("Set "+setNo);};
+  String(text||"").split(/\r?\n/).forEach(raw=>{
+    let l=raw.replace(/\u00a0/g," ").replace(/\*+/g,"").trim(); if(!l) return;
+    const short=l.length<=40;
+    let m=l.match(/\b(set|runde|block|teil)\s*(\d+)\b/i);
+    if(m&&short&&!/[-–—]\s*\S/.test(l.replace(m[0],""))){newSet((m[1][0].toUpperCase()+m[1].slice(1).toLowerCase())+" "+m[2]);return;}
+    if(/^(pause|break)\b/i.test(l)&&short){cur=null;return;}
+    if(/^(zugabe|encore|zugaben)\b/i.test(l)&&short){newSet("Zugabe");return;}
+    if(/^(nr\.?|lead|titel|interpret|aktion|leadgesang)(\s|$)/i.test(l)&&l.split(/\s+/).length<=5) return;
+    if(/setlist/i.test(l)&&short&&!/\s[-–—]\s/.test(l)) return;
+    if(!cur) newSet();
+    l=l.replace(/^(\d{1,3}\s*[\.\):\-–]?|[-•*·▪●]+)\s+/,"").trim();
+    let lead="",act="";
+    let parts=l.split(/\t+|\s{3,}|\s*\|\s*/).map(x=>x.trim()).filter(Boolean);
+    if(parts.length>=2&&isLeadToken(parts[0].split(/\s+/).length===1?parts[0]:"",leads)){lead=parts.shift();}
+    else if(parts.length>=2&&isLeadToken(parts[parts.length-1],leads)){lead=parts.pop();}
+    l=parts.join("   ");
+    if(!lead){const w=l.split(/\s+/);if(w.length>1&&isLeadToken(w[0],leads)){lead=w.shift();l=w.join(" ");}}
+    {const w=l.split(/\s+/);if(w.length>1&&/^[A-Z]$/.test(w[0])){act=w.shift();l=w.join(" ");}}
+    const pm=l.match(/\(([^)]+)\)\s*$/); if(!lead&&pm&&isLeadToken(pm[1],leads)){lead=pm[1];l=l.slice(0,pm.index).trim();}
+    if(/^(ein\s+)?prosit\b/i.test(l)){out.push({on:true,set:cur,prosit:true,t:"EIN PROSIT",a:"",lead:"",act:""});return;}
+    l=l.replace(/\s+\(?\d{2,3}\s*(bpm)?\)?$/i,"").replace(/\s+\d{1,2}:\d{2}$/,"").trim();
+    if(!l||l.length<2||/^\d+$/.test(l)) return;
+    let t=l,a="";
+    const sp=l.split(/\s+[-–—]\s+|\s*;\s*|\s{3,}/).map(x=>x.trim()).filter(Boolean);
+    if(sp.length>=2){t=sp[0];a=sp.slice(1).join(" ");}
+    const cap=x=>x?x.split(/([+&\/])/).map(p=>p.length>1?p.trim().charAt(0).toUpperCase()+p.trim().slice(1).toLowerCase():p).join(""):x;
+    out.push({on:true,set:cur,prosit:false,t,a,lead:lead.toUpperCase()==="ALLE"?"ALLE":cap(lead),act});
+  });
+  return out;
+}
 function renderImRows(){
-  $("#imRows").innerHTML=imRows.map((r,i)=>`<tr><td class="c"><input type="checkbox" data-im-on="${i}" ${r.on?"checked":""} aria-label="Zeile ${i+1} übernehmen"></td><td><input type="text" data-im-t="${i}" value="${esc(r.t)}" aria-label="Titel"></td><td><input type="text" data-im-a="${i}" value="${esc(r.a)}" aria-label="Interpret"></td><td class="c"><button type="button" class="mini" data-im-del="${i}" aria-label="Zeile entfernen">✕</button></td></tr>`).join("");
+  const bm=imMode()==="band";
+  $("#imHead").innerHTML=bm?"<tr><th></th><th>Set</th><th>Titel</th><th>Interpret</th><th>Lead</th><th></th></tr>":"<tr><th></th><th>Titel</th><th>Interpret</th><th></th></tr>";
+  $("#imRows").innerHTML=imRows.map((r,i)=>`<tr class="${r.prosit?"pr":""}"><td class="c"><input type="checkbox" data-im-on="${i}" ${r.on?"checked":""} aria-label="Zeile ${i+1} übernehmen"></td>${bm?`<td class="set"><input type="text" data-im-set="${i}" value="${esc(r.set||"")}" aria-label="Set"></td>`:""}<td><input type="text" data-im-t="${i}" value="${esc(r.t)}" aria-label="Titel"${r.prosit?" readonly":""}></td><td><input type="text" data-im-a="${i}" value="${esc(r.a)}" aria-label="Interpret"${r.prosit?" readonly":""}></td>${bm?`<td><input type="text" data-im-lead="${i}" value="${esc(r.lead||"")}" aria-label="Lead"${r.prosit?" readonly":""}></td>`:""}<td class="c"><button type="button" class="mini" data-im-del="${i}" aria-label="Zeile entfernen">✕</button></td></tr>`).join("");
   $("#imCount").textContent=imRows.filter(r=>r.on).length+" von "+imRows.length+" markiert";
   $("#imReview").hidden=imRows.length===0;
 }
-$("#imRows").addEventListener("input",e=>{const d=e.target.dataset;if(d.imT!==undefined)imRows[+d.imT].t=e.target.value;if(d.imA!==undefined)imRows[+d.imA].a=e.target.value;if(d.imOn!==undefined){imRows[+d.imOn].on=e.target.checked;$("#imCount").textContent=imRows.filter(r=>r.on).length+" von "+imRows.length+" markiert";}});
+$("#imRows").addEventListener("input",e=>{const d=e.target.dataset;if(d.imSet!==undefined)imRows[+d.imSet].set=e.target.value;if(d.imLead!==undefined)imRows[+d.imLead].lead=e.target.value;if(d.imT!==undefined)imRows[+d.imT].t=e.target.value;if(d.imA!==undefined)imRows[+d.imA].a=e.target.value;if(d.imOn!==undefined){imRows[+d.imOn].on=e.target.checked;$("#imCount").textContent=imRows.filter(r=>r.on).length+" von "+imRows.length+" markiert";}});
 $("#imRows").addEventListener("click",e=>{const b=e.target.closest("[data-im-del]");if(b){imRows.splice(+b.dataset.imDel,1);renderImRows();}});
 $("#imAll").onchange=e=>{imRows.forEach(r=>r.on=e.target.checked);renderImRows();};
-$("#imSwap").onclick=()=>{imRows.forEach(r=>{const x=r.t;r.t=r.a;r.a=x;});renderImRows();};
-$("#imAdd").onclick=()=>{imRows.push({on:true,t:"",a:""});renderImRows();};
+$("#imSwap").onclick=()=>{imRows.forEach(r=>{if(r.prosit)return;const x=r.t;r.t=r.a;r.a=x;});renderImRows();};
+$("#imLeadBtn").onclick=()=>{imRows.forEach(r=>{if(r.prosit||r.lead)return;const w=r.t.split(/\s+/);if(w.length>1){r.lead=w.shift();r.t=w.join(" ");}});renderImRows();};
+$("#imAdd").onclick=()=>{const last=imRows[imRows.length-1];imRows.push({on:true,t:"",a:"",lead:"",set:last?last.set:"Set 1",prosit:false});renderImRows();};
 $("#imParse").onclick=async()=>{
   const f=$("#imFile").files[0]; let text=$("#imText").value;
   $("#imMsg").textContent="";
@@ -494,21 +555,34 @@ $("#imParse").onclick=async()=>{
     try{text=await extractLocal(f,m=>$("#imMsg").textContent=m);$("#imText").value=text;}
     catch(e){$("#imMsg").textContent="Datei konnte nicht gelesen werden: "+e.message;return;}
   }
-  imRows=parseLines(text);
-  $("#imMsg").textContent=imRows.length?imRows.length+" Zeilen erkannt – bitte prüfen und korrigieren":"Keine Songs erkannt";
+  imRows=imMode()==="band"?parseSetlist(text):parseLines(text);
+  const nSets=new Set(imRows.map(r=>r.set)).size, nPr=imRows.filter(r=>r.prosit).length;
+  $("#imMsg").textContent=imRows.length?(imMode()==="band"?`${imRows.length-nPr} Songs in ${nSets} Set(s), ${nPr} Prosit erkannt – bitte prüfen`:imRows.length+" Zeilen erkannt – bitte prüfen und korrigieren"):"Keine Songs erkannt";
   renderImRows();
 };
 $("#imSave").onclick=async()=>{
-  const band=$("#imBand").value.trim(); if(!band){$("#imMsg").textContent="Bitte den Bandnamen eintragen";$("#imBand").focus();return;}
+  if(imMode()==="band"){
+    const rows=imRows.filter(r=>r.on&&(r.prosit||r.t.trim())).map(r=>({set:(r.set||"Set 1").trim(),prosit:!!r.prosit,t:r.t.trim(),a:(r.a||"").trim(),lead:(r.lead||"").trim(),act:r.act||""}));
+    if(!rows.length) return;
+    const b=$("#imSave");b.disabled=true;$("#imMsg").textContent="Übernehme in "+band.name+" …";
+    try{const r=await api("importSetlist",ADMIN_KEY,bandId,rows);
+      imRows=[];renderImRows();$("#imText").value="";$("#imFile").value="";
+      await reloadKeepDialog();$("#archDlg").close();
+      setStatus(`${band.name}: ${r.sets} Set(s) angelegt – ${r.added} neue Songs, ${r.reused} vorhandene, ${r.prosits} Prosit`);
+      if(r.added) fillOpenDurs();
+    }catch(e){$("#imMsg").textContent="Fehler: "+e.message;}finally{b.disabled=false;}
+    return;
+  }
+  const exBand=$("#imBand").value.trim(); if(!exBand){$("#imMsg").textContent="Bitte den Bandnamen eintragen";$("#imBand").focus();return;}
   const rows=imRows.filter(r=>r.t.trim()); if(!rows.length) return;
   const b=$("#imSave");b.disabled=true;$("#imMsg").textContent="Speichere im Archiv …";
   try{
-    const id=await api("saveArchive",ADMIN_KEY,band,$("#imAnlass").value.trim(),rows.map(r=>({t:r.t,a:r.a})));
-    let msg="Archiviert: "+band+" ("+rows.length+" Titel)";
+    const id=await api("saveArchive",ADMIN_KEY,exBand,$("#imAnlass").value.trim(),rows.map(r=>({t:r.t,a:r.a})));
+    let msg="Archiviert: "+exBand+" ("+rows.length+" Titel)";
     if($("#imToPool").checked){
       const pos=[];rows.forEach((r,i)=>{if(r.on)pos.push(i+1);});
       $("#imMsg").textContent="Übernehme in Vorschläge …";
-      const r=await api("importFromArchive",ADMIN_KEY,id,pos);msg+=` · ${r.added} neu in den Vorschlägen`+(r.dup?`, ${r.dup} schon vorhanden`:"");
+      const r=await api("importFromArchive",ADMIN_KEY,bandId,id,pos);msg+=` · ${r.added} neu in den Vorschlägen`+(r.dup?`, ${r.dup} schon vorhanden`:"");
     }
     imRows=[];renderImRows();$("#imText").value="";$("#imFile").value="";$("#imBand").value="";$("#imAnlass").value="";
     await reloadKeepDialog(); $("#imMsg").textContent=msg; tab("arch");
@@ -516,7 +590,7 @@ $("#imSave").onclick=async()=>{
   }catch(e){$("#imMsg").textContent="Fehler: "+e.message;}
   finally{b.disabled=false;}
 };
-async function reloadKeepDialog(){const raw=await api("getData",ADMIN_KEY,me.token);const d=typeof raw==="string"?JSON.parse(raw):raw;lastLoad=Date.now();apply(d);}
+async function reloadKeepDialog(){const raw=await api("getData",ADMIN_KEY,me.token,bandId);const d=typeof raw==="string"?JSON.parse(raw):raw;lastLoad=Date.now();apply(d);}
 function renderArchive(){
   const el=$("#archList");
   if(!archive.length){el.innerHTML='<p class="dlgnote">Noch keine Fremdsetlisten archiviert.</p>';return;}
@@ -531,7 +605,7 @@ $("#archList").addEventListener("click",async e=>{
     const box=imp.closest(".arch"),pos=[...box.querySelectorAll("[data-pick]:checked")].map(c=>+c.dataset.pick);
     if(!pos.length){setStatus("Bitte zuerst Titel markieren");return;}
     imp.disabled=true;imp.textContent="Übernehme …";
-    try{const r=await api("importFromArchive",ADMIN_KEY,imp.dataset.archImp,pos);await reloadKeepDialog();setStatus(`${r.added} Titel in die Vorschläge übernommen`+(r.dup?`, ${r.dup} waren schon vorhanden`:""));if(r.added)fillOpenBpms();}
+    try{const r=await api("importFromArchive",ADMIN_KEY,bandId,imp.dataset.archImp,pos);await reloadKeepDialog();setStatus(`${r.added} Titel in die Vorschläge übernommen`+(r.dup?`, ${r.dup} waren schon vorhanden`:""));if(r.added)fillOpenBpms();}
     catch(err){setStatus("Übernahme fehlgeschlagen: "+err.message,true);imp.disabled=false;}
     return;
   }
@@ -547,7 +621,7 @@ function renderMembers(){
   const el=$("#memRows");
   if(!members.length){el.innerHTML='<tr><td colspan="3" class="dlgnote">Noch keine Musiker angelegt.</td></tr>';return;}
   el.innerHTML=members.map(m=>{const link=memberLink(m);
-    const wa="https:\/\/wa.me/?text="+encodeURIComponent(`Hallo ${m.name}, hier dein persönlicher Link zum Dorfbengel Setlist-Planer. Damit kannst du auf Handy, Tablet und PC Songs vorschlagen und abstimmen. Bitte nicht weitergeben – mit dem Link giltst du in der App als ${m.name}: ${link}`);
+    const wa="https:\/\/wa.me/?text="+encodeURIComponent(`Hallo ${m.name}, hier dein persönlicher Link zum ${band.name} Setlist-Planer. Damit kannst du auf Handy, Tablet und PC Songs vorschlagen und abstimmen. Bitte nicht weitergeben – mit dem Link giltst du in der App als ${m.name}: ${link}`);
     return `<tr><td><input type="text" data-mem-name="${esc(m.id)}" value="${esc(m.name)}" aria-label="Name"></td>
       <td><input type="text" readonly value="${esc(link)}" data-mem-link="${esc(m.id)}" aria-label="Persönlicher Link von ${esc(m.name)}"></td>
       <td class="memact"><button type="button" class="mini" data-mem-copy="${esc(m.id)}">Kopieren</button><a class="btnlink mini" href="${wa}" target="_blank" rel="noopener">WhatsApp</a><button type="button" class="mini" data-mem-renew="${esc(m.id)}" title="Neuer Link – der alte wird ungültig">Link erneuern</button><button type="button" class="mini" data-mem-del="${esc(m.id)}" title="Link sperren – Vorschläge und Stimmen bleiben">Entfernen</button></td></tr>`;}).join("");
@@ -558,12 +632,12 @@ $("#memClose").onclick=()=>$("#memDlg").close();
 $("#memAdd").onclick=async()=>{
   const names=$("#memNew").value.split(/\r?\n|,/).map(x=>x.trim()).filter(Boolean); if(!names.length) return;
   const b=$("#memAdd");b.disabled=true;$("#memMsg").textContent="Lege an …";
-  try{const n=await api("addMembers",ADMIN_KEY,names);$("#memNew").value="";await reloadKeepDialog();renderMembers();$("#memMsg").textContent=n+" Musiker angelegt"+(names.length>n?` (${names.length-n} gab es schon)`:"");}
+  try{const n=await api("addMembers",ADMIN_KEY,bandId,names);$("#memNew").value="";await reloadKeepDialog();renderMembers();$("#memMsg").textContent=n+" Musiker angelegt"+(names.length>n?` (${names.length-n} gab es schon)`:"");}
   catch(e){$("#memMsg").textContent="Fehler: "+e.message;}finally{b.disabled=false;}
 };
 $("#memRows").addEventListener("change",async e=>{
   const id=e.target.dataset.memName; if(!id) return; const v=e.target.value.trim(); if(!v) return;
-  try{await api("renameMember",ADMIN_KEY,id,v);await reloadKeepDialog();$("#memMsg").textContent="Name geändert";}catch(err){$("#memMsg").textContent="Fehler: "+err.message;}
+  try{await api("renameMember",ADMIN_KEY,bandId,id,v);await reloadKeepDialog();$("#memMsg").textContent="Name geändert";}catch(err){$("#memMsg").textContent="Fehler: "+err.message;}
 });
 function copyText(t,inp){
   const ok=()=>{$("#memMsg").textContent="Link kopiert";};
@@ -577,15 +651,52 @@ $("#memRows").addEventListener("click",async e=>{
   if(b.dataset.c!=="1"){const t=b.textContent;b.dataset.c="1";b.textContent="Sicher?";setTimeout(()=>{b.dataset.c="";b.textContent=t;},4000);return;}
   b.disabled=true;
   try{
-    if(r){await api("renewMember",ADMIN_KEY,r.dataset.memRenew);$("#memMsg").textContent="Neuer Link erzeugt – alter Link ist ungültig. Neuen Link verschicken!";}
-    else{await api("removeMember",ADMIN_KEY,d.dataset.memDel);$("#memMsg").textContent="Musiker entfernt – sein Link ist gesperrt, Vorschläge und Stimmen bleiben.";}
+    if(r){await api("renewMember",ADMIN_KEY,bandId,r.dataset.memRenew);$("#memMsg").textContent="Neuer Link erzeugt – alter Link ist ungültig. Neuen Link verschicken!";}
+    else{await api("removeMember",ADMIN_KEY,bandId,d.dataset.memDel);$("#memMsg").textContent="Musiker entfernt – sein Link ist gesperrt, Vorschläge und Stimmen bleiben.";}
     await reloadKeepDialog();renderMembers();
   }catch(err){$("#memMsg").textContent="Fehler: "+err.message;b.disabled=false;}
+});
+
+// ---------- Admin: Bands ----------
+function renderBandSel(){
+  const sel=$("#bandSel"); sel.hidden=!isAdmin||apiOld; $("#bandCfgBtn").hidden=!isAdmin||apiOld;
+  if(!isAdmin) return;
+  sel.innerHTML=bands.map(b=>`<option value="${esc(b.id)}"${b.id===bandId?" selected":""}>${esc(b.name)}</option>`).join("")+'<option value="__new">+ Neue Band …</option>';
+}
+async function switchBand(id){
+  if(id===bandId) return; bandId=id; lsSet("db_band",id); activeTab="pool";
+  layout=null; songs={}; $("#sets").innerHTML=""; $("#pool").innerHTML=""; $("#wait").innerHTML="";
+  setStatus("Lade "+((bands.find(b=>b.id===id)||{}).name||"Band")+" …"); await load(true);
+}
+$("#bandSel").onchange=async e=>{
+  const v=e.target.value;
+  if(v!=="__new"){switchBand(v);return;}
+  e.target.value=bandId; $("#bandName").value=""; $("#bandMsg").textContent=""; $("#bandNewDlg").showModal(); $("#bandName").focus();
+};
+$("#bandNewForm").addEventListener("submit",async e=>{
+  e.preventDefault(); const nm=$("#bandName").value.trim(); if(!nm) return;
+  $("#bandMsg").textContent="Lege Band an …";
+  try{const id=await api("addBand",ADMIN_KEY,nm);$("#bandNewDlg").close();await switchBand(id);setStatus("Band „"+nm+"“ angelegt – jetzt Setlist einlesen oder Songs anlegen");}
+  catch(err){$("#bandMsg").textContent="Fehler: "+err.message;}
+});
+$("#bandNewCancel").onclick=()=>$("#bandNewDlg").close();
+$("#bandCfgBtn").onclick=()=>{
+  $("#cfgName").value=band.name; $("#cfgProsit").checked=!!band.prosit; $("#cfgPrositMin").value=String((band.prositSec||90)/60).replace(".",",");
+  $("#cfgMail").value=mailTo||""; $("#cfgView").value=APP_URL+"?b="+band.id; $("#cfgMsg").textContent=""; $("#bandCfgDlg").showModal();
+};
+$("#cfgCancel").onclick=()=>$("#bandCfgDlg").close();
+$("#bandCfgForm").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const min=parseFloat(String($("#cfgPrositMin").value).replace(",","."));
+  const props={name:$("#cfgName").value.trim(),prosit:$("#cfgProsit").checked,prositSec:isFinite(min)?Math.round(min*60):90,mailTo:$("#cfgMail").value.trim()};
+  $("#cfgMsg").textContent="Speichere …";
+  try{await api("updateBand",ADMIN_KEY,bandId,props);$("#bandCfgDlg").close();await load(true);setStatus("Band-Einstellungen gespeichert");}
+  catch(err){$("#cfgMsg").textContent="Fehler: "+err.message;}
 });
 
 // ---------- Start ----------
 window.addEventListener("error",e=>setStatus("Fehler: "+(e.message||e),true));
 window.addEventListener("unhandledrejection",e=>setStatus("Fehler: "+((e.reason&&e.reason.message)||e.reason),true));
 isAdmin=!!ADMIN_KEY; setNarrow();
-getUrlToken().then(t=>{me.token=t;return load(false);});
+getUrlParams().then(p=>{me.token=p.u;bandId=p.b||(isAdmin?lsGet("db_band"):"")||"";return load(false);});
 })();

@@ -19,6 +19,14 @@
 const SH = { SONGS: 'Songs', ABLAUF: 'Ablauf', STIMMEN: 'Stimmen', FREMD: 'Fremdsetlisten', EINST: 'Einstellungen', MUSIKER: 'Musiker' };
 const MUSIKER_COLS = ['ID', 'Name', 'Token', 'Aktiv', 'Angelegt_am'];
 const ADMIN_TOKEN = 'ADMIN';
+const API_VERSION = 3;
+// ---------------- Mehrere Bands ----------------
+// Jede Band hat eigene Blätter (Songs, Ablauf, Stimmen, Musiker). Die Dorfbengel nutzen die ursprünglichen Blätter ohne Zusatz,
+// weitere Bands bekommen den Zusatz „ · <Name>“. Fremdsetlisten und Einstellungen sind gemeinsam.
+const BANDS_SHEET = 'Bands';
+const BAND_COLS = ['ID', 'Name', 'Zusatz', 'Prosit', 'Prosit_Sek', 'Aktiv', 'Angelegt_am'];
+const BAND_SCOPED = { Songs: 1, Ablauf: 1, Stimmen: 1, Musiker: 1 };
+let CUR = { id: 'dorfbengel', name: 'Dorfbengel', suffix: '', prosit: true, prositSec: 90 };
 const SONG_COLS = ['ID', 'Titel', 'Interpret', 'Lead', 'BPM', 'BPM_Quelle', 'Einschaetzung', 'Notiz', 'MP3', 'MIDI', 'Aktion', 'Medley',
   'Quelle', 'Eingereicht_von', 'Eingereicht_am', 'Kommentar', 'Token', 'Herkunft', 'Dauer'];
 const KEYMAP = { ID: 'id', Titel: 't', Interpret: 'a', Lead: 'lead', BPM: 'bpm', BPM_Quelle: 'bpmSrc', Einschaetzung: 'st', Notiz: 'note',
@@ -47,6 +55,7 @@ function doGet(e) {
 // ---------------- Hilfen ----------------
 function ss_() { return SpreadsheetApp.getActiveSpreadsheet(); }
 function sheet_(name, cols) {
+  if (BAND_SCOPED[name]) name = name + CUR.suffix;
   let sh = ss_().getSheetByName(name);
   if (!sh) {
     sh = ss_().insertSheet(name);
@@ -84,6 +93,53 @@ function withLock_(fn) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try { return fn(); } finally { lock.releaseLock(); }
+}
+function bandKey_(name) { return name + CUR.suffix; }
+function readBands_() {
+  const list = rows_(BANDS_SHEET, BAND_COLS).filter(r => r.ID).map(r => ({
+    id: String(r.ID), name: String(r.Name || r.ID), suffix: String(r.Zusatz || ''),
+    prosit: !(r.Prosit === false || String(r.Prosit).toLowerCase() === 'nein'),
+    prositSec: Number(r.Prosit_Sek) || 90, aktiv: !(String(r.Aktiv).toLowerCase() === 'nein')
+  }));
+  if (!list.some(b => b.id === 'dorfbengel')) {
+    list.unshift({ id: 'dorfbengel', name: 'Dorfbengel', suffix: '', prosit: true, prositSec: 90, aktiv: true });
+    writeBands_(list);
+  }
+  return list;
+}
+function writeBands_(list) {
+  writeAll_(BANDS_SHEET, BAND_COLS, list.map(b => ({ ID: b.id, Name: b.name, Zusatz: b.suffix, Prosit: b.prosit ? 'ja' : 'nein', Prosit_Sek: b.prositSec, Aktiv: b.aktiv ? 'ja' : 'nein', Angelegt_am: new Date() })));
+}
+/** Aktive Band für diesen Aufruf setzen; unbekannte ID → Dorfbengel. */
+function useBand_(id) {
+  const bands = readBands_();
+  CUR = bands.find(b => b.id === id && b.aktiv) || bands.find(b => b.id === 'dorfbengel') || bands[0];
+  return CUR;
+}
+function bandInfo_() { return { id: CUR.id, name: CUR.name, prosit: CUR.prosit, prositSec: CUR.prositSec }; }
+function addBand(key, name) {
+  needAdmin_(key); name = clean_(name, 40); if (!name) throw new Error('Bandname fehlt.');
+  return withLock_(() => {
+    const list = readBands_();
+    if (list.some(b => b.name.toLowerCase() === name.toLowerCase())) throw new Error('Diese Band gibt es schon.');
+    const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || newId_('b');
+    const b = { id: list.some(x => x.id === id) ? id + '-' + list.length : id, name, suffix: ' · ' + name, prosit: true, prositSec: 90, aktiv: true };
+    list.push(b); writeBands_(list);
+    CUR = b; ['Songs', 'Ablauf', 'Stimmen', 'Musiker'].forEach(n => sheet_(n, n === 'Songs' ? SONG_COLS : n === 'Ablauf' ? ABLAUF_COLS : n === 'Stimmen' ? STIMMEN_COLS : MUSIKER_COLS));
+    return b.id;
+  });
+}
+function updateBand(key, id, props) {
+  needAdmin_(key);
+  return withLock_(() => {
+    const list = readBands_(); const b = list.find(x => x.id === id); if (!b) throw new Error('Band nicht gefunden.');
+    if (props.name && clean_(props.name, 40)) b.name = clean_(props.name, 40);   // Blattnamen (Zusatz) bleiben unverändert
+    if (props.prosit !== undefined) b.prosit = !!props.prosit;
+    if (props.prositSec) b.prositSec = Math.max(0, Math.min(1800, Number(props.prositSec) || 90));
+    writeBands_(list);
+    if (props.mailTo !== undefined) { CUR = b; setSetting_(bandKey_('Mail-Verteiler Band'), clean_(props.mailTo, 2000)); }
+    return true;
+  });
 }
 function setting_(name) {
   const r = rows_(SH.EINST, ['Einstellung', 'Wert']).find(x => x.Einstellung === name);
@@ -130,7 +186,7 @@ function readLayout_(songs) {
     else pool.push(id);
   });
   // leere Sets merken
-  const leer = setting_('Leere Sets');
+  const leer = setting_(bandKey_('Leere Sets'));
   if (leer) leer.split('|').forEach(x => { const nm = x.trim(); if (nm && !(nm in setIdx)) { setIdx[nm] = sets.length; sets.push({ name: nm, ids: [] }); } });
   if (!sets.length) sets.push({ name: 'Set 1', ids: [] });
   return { sets, pool, wait };
@@ -143,7 +199,7 @@ function writeLayout_(layout, songs) {
   (layout.wait || []).forEach((id, i) => out.push({ Bereich: 'Warten', Set: '', Pos: i + 1, ID: id, Titel: title(id) }));
   writeAll_(SH.ABLAUF, ABLAUF_COLS, out);
   const empty = layout.sets.filter(s => !s.ids.length).map(s => s.name).join('|');
-  setSetting_('Leere Sets', empty);
+  setSetting_(bandKey_('Leere Sets'), empty);
 }
 function setSetting_(name, value) {
   const sh = sheet_(SH.EINST, ['Einstellung', 'Wert']);
@@ -156,8 +212,9 @@ function newId_(p) { return p + '-' + Date.now().toString(36) + Math.random().to
 function clean_(s, max) { return String(s || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max || 200); }
 
 // ---------------- Lesen ----------------
-function getData(key, token) {
+function getData(key, token, band) {
   const admin = isAdmin_(key);
+  enterBand_(key, token, band);
   const members = readMembers_();
   const byToken = {}; members.forEach(m => { if (m.token) byToken[m.token] = m; });
   const me = resolveUser_(key, token, members);
@@ -182,9 +239,10 @@ function getData(key, token) {
     delete s.token;
     if (!admin) delete s.origin;
   });
-  const res = { admin, me: me ? { name: me.name } : null, songs, layout, votes, myVotes: mine, now: Date.now() };
+  const res = { api: API_VERSION, admin, band: bandInfo_(), me: me ? { name: me.name } : null, songs, layout, votes, myVotes: mine, now: Date.now() };
   if (admin) {
-    res.archive = readArchive_(); res.mailTo = setting_('Mail-Verteiler Band');
+    res.archive = readArchive_(); res.mailTo = setting_(bandKey_('Mail-Verteiler Band'));
+    res.bands = readBands_().filter(b => b.aktiv).map(b => ({ id: b.id, name: b.name, prosit: b.prosit, prositSec: b.prositSec }));
     res.members = members.filter(m => m.aktiv).map(m => ({ id: m.id, name: m.name, token: m.token }));
   }
   // Als Text übertragen – google.script.run verträgt keine Datumswerte o. Ä. in Objekten
@@ -202,6 +260,19 @@ function writeMembers_(members) {
   writeAll_(SH.MUSIKER, MUSIKER_COLS, members.map(m => ({ ID: m.id, Name: m.name, Token: m.token, Aktiv: m.aktiv ? 'ja' : 'nein', Angelegt_am: m.at instanceof Date ? m.at : new Date() })));
 }
 function newToken_() { return Utilities.getUuid().replace(/-/g, ''); }
+/** Band für diesen Aufruf bestimmen: Admin wählt frei, Musiker landet immer in der Band seines Links. */
+function enterBand_(key, token, band) {
+  if (isAdmin_(key)) return useBand_(clean_(band, 60) || 'dorfbengel');
+  token = clean_(token, 64);
+  if (token) {
+    for (const b of readBands_()) {
+      if (!b.aktiv) continue;
+      CUR = b;
+      if (readMembers_().some(m => m.aktiv && m.token === token)) return CUR;
+    }
+  }
+  return useBand_(clean_(band, 60) || 'dorfbengel');
+}
 /** Wer ist das? Admin-Schlüssel → Ralf; persönlicher Token → Musiker; sonst niemand (nur Ansicht). */
 function resolveUser_(key, token, members) {
   if (isAdmin_(key)) return { token: ADMIN_TOKEN, name: 'Ralf' };
@@ -215,8 +286,8 @@ function needUser_(key, token) {
   if (!u) throw new Error('Zum Vorschlagen und Abstimmen bitte deinen persönlichen Link verwenden (von Ralf).');
   return u;
 }
-function addMembers(key, names) {
-  needAdmin_(key);
+function addMembers(key, band, names) {
+  needAdmin_(key); enterBand_(key, '', band);
   return withLock_(() => {
     const ms = readMembers_(); let n = 0;
     (names || []).map(x => clean_(x, 40)).filter(String).forEach(nm => {
@@ -226,13 +297,13 @@ function addMembers(key, names) {
     writeMembers_(ms); return n;
   });
 }
-function renameMember(key, id, name) {
-  needAdmin_(key); name = clean_(name, 40); if (!name) throw new Error('Name fehlt.');
+function renameMember(key, band, id, name) {
+  needAdmin_(key); enterBand_(key, '', band); name = clean_(name, 40); if (!name) throw new Error('Name fehlt.');
   return withLock_(() => { const ms = readMembers_(); const m = ms.find(x => x.id === id); if (!m) throw new Error('Musiker nicht gefunden.'); m.name = name; writeMembers_(ms); return true; });
 }
 /** Neuer Link: alter Link wird ungültig; Vorschläge und Stimmen bleiben dem Musiker zugeordnet. */
-function renewMember(key, id) {
-  needAdmin_(key);
+function renewMember(key, band, id) {
+  needAdmin_(key); enterBand_(key, '', band);
   return withLock_(() => {
     const ms = readMembers_(); const m = ms.find(x => x.id === id); if (!m) throw new Error('Musiker nicht gefunden.');
     const old = m.token, neu = newToken_(); m.token = neu; writeMembers_(ms);
@@ -248,18 +319,18 @@ function renewMember(key, id) {
   });
 }
 /** Entfernen = Link sperren. Vorschläge und Stimmen bleiben erhalten. */
-function removeMember(key, id) {
-  needAdmin_(key);
+function removeMember(key, band, id) {
+  needAdmin_(key); enterBand_(key, '', band);
   return withLock_(() => { const ms = readMembers_(); const m = ms.find(x => x.id === id); if (!m) return true; m.aktiv = false; writeMembers_(ms); return true; });
 }
 
 // ---------------- Admin: Setlist ----------------
-function saveLayout(key, layout) {
-  needAdmin_(key);
+function saveLayout(key, band, layout) {
+  needAdmin_(key); enterBand_(key, '', band);
   return withLock_(() => { writeLayout_(layout, readSongs_()); return true; });
 }
-function saveSong(key, id, song) {
-  needAdmin_(key);
+function saveSong(key, band, id, song) {
+  needAdmin_(key); enterBand_(key, '', band);
   return withLock_(() => {
     const songs = readSongs_();
     const old = songs[id] || {};
@@ -276,8 +347,8 @@ function saveSong(key, id, song) {
     return true;
   });
 }
-function deleteSong(key, id) {
-  needAdmin_(key);
+function deleteSong(key, band, id) {
+  needAdmin_(key); enterBand_(key, '', band);
   return withLock_(() => {
     const songs = readSongs_(); delete songs[id]; writeSongs_(songs);
     const l = readLayout_(songs);
@@ -288,7 +359,8 @@ function deleteSong(key, id) {
 }
 
 // ---------------- Bandmitglieder: Vorschläge & Stimmen ----------------
-function submitSuggestion(key, token, data) {
+function submitSuggestion(key, token, band, data) {
+  enterBand_(key, token, band);
   const u = needUser_(key, token);
   const t = clean_(data.t), a = clean_(data.a), c = clean_(data.comment, 1000);
   if (!t || !a || !c) throw new Error('Titel, Interpret und Kommentar sind Pflicht.');
@@ -303,7 +375,8 @@ function submitSuggestion(key, token, data) {
     return { id, bpm, bpmSrc };
   });
 }
-function editOwnSuggestion(key, token, id, data) {
+function editOwnSuggestion(key, token, band, id, data) {
+  enterBand_(key, token, band);
   const u = needUser_(key, token);
   return withLock_(() => {
     const songs = readSongs_(); const s = songs[id];
@@ -316,7 +389,8 @@ function editOwnSuggestion(key, token, id, data) {
     writeSongs_(songs); return true;
   });
 }
-function deleteOwnSuggestion(key, token, id) {
+function deleteOwnSuggestion(key, token, band, id) {
+  enterBand_(key, token, band);
   const u = needUser_(key, token);
   return withLock_(() => {
     const songs = readSongs_(); const s = songs[id];
@@ -329,7 +403,8 @@ function inSetlist_(id, songs) {
   const l = readLayout_(songs);
   return l.sets.some(s => s.ids.indexOf(id) > -1) || l.wait.indexOf(id) > -1;
 }
-function vote(key, token, id, value) {
+function vote(key, token, band, id, value) {
+  enterBand_(key, token, band);
   const u = needUser_(key, token);
   value = Number(value); id = clean_(id, 80);
   return withLock_(() => {
@@ -346,13 +421,13 @@ function vote(key, token, id, value) {
 
 // ---------------- BPM ----------------
 // Die BPM-Suche läuft im Browser des Admins (Googles Sicherheitsprogramm erlaubt dem Skript keine externen Abrufe).
-function saveBpms(key, map, src) {
+function saveBpms(key, band, map, src) {
   const m = {}; Object.keys(map || {}).forEach(id => m[id] = { bpm: map[id] });
-  return saveFields(key, m, src);
+  return saveFields(key, band, m, src);
 }
 /** Mehrere Songs auf einmal ergänzen: map = { id: { bpm?, dur? } } */
-function saveFields(key, map, src) {
-  needAdmin_(key);
+function saveFields(key, band, map, src) {
+  needAdmin_(key); enterBand_(key, '', band);
   return withLock_(() => {
     const songs = readSongs_(); let n = 0;
     Object.keys(map || {}).forEach(id => {
@@ -395,8 +470,8 @@ function deleteArchive(key, archivId) {
   });
 }
 /** Ausgewählte Titel einer Fremdsetliste in die Vorschlagsliste übernehmen. */
-function importFromArchive(key, archivId, positions) {
-  needAdmin_(key);
+function importFromArchive(key, band, archivId, positions) {
+  needAdmin_(key); enterBand_(key, '', band);
   const arch = readArchive_().find(x => x.id === archivId);
   if (!arch) throw new Error('Archiv nicht gefunden.');
   const pick = arch.rows.filter(r => positions.indexOf(r.pos) > -1 && !r.taken);
@@ -417,6 +492,47 @@ function importFromArchive(key, archivId, positions) {
     const all = rows_(SH.FREMD, FREMD_COLS).map(r => { if (String(r.ArchivID) === archivId && taken[Number(r.Pos)]) r.Uebernommen_als = taken[Number(r.Pos)]; return r; });
     writeAll_(SH.FREMD, FREMD_COLS, all);
     return { added, dup };
+  });
+}
+
+/**
+ * Eingelesene Setlist in die aktuelle Band übernehmen.
+ * rows: [{ set: 'Set 1', prosit?: true, t, a, lead, act }] – Sets werden in der Reihenfolge des ersten Auftretens angehängt.
+ * Songs, die es in der Band schon gibt (Titel + Interpret), werden wiederverwendet.
+ */
+function importSetlist(key, band, rows) {
+  needAdmin_(key); enterBand_(key, '', band);
+  return withLock_(() => {
+    const songs = readSongs_(); const layout = readLayout_(songs);
+    const placed = {}; layout.sets.forEach(s => s.ids.forEach(x => placed[x] = 1)); layout.wait.forEach(x => placed[x] = 1);
+    const byKey = {}; Object.keys(songs).forEach(id => byKey[(String(songs[id].t) + '|' + String(songs[id].a || '')).toLowerCase()] = id);
+    const sets = []; const idx = {}; let added = 0, reused = 0, prosits = 0;
+    // leeres Standard-Set weglassen, wenn die Band noch leer ist
+    if (layout.sets.length === 1 && !layout.sets[0].ids.length) layout.sets = [];
+    (rows || []).forEach(r => {
+      const sn = clean_(r.set, 40) || 'Set 1';
+      if (!(sn in idx)) { idx[sn] = sets.length; sets.push({ name: sn, ids: [] }); }
+      const st = sets[idx[sn]];
+      if (r.prosit) { st.ids.push(newId_('prosit')); prosits++; return; }
+      const t = clean_(r.t); if (!t) return;
+      const a = clean_(r.a), k = (t + '|' + a).toLowerCase();
+      let id = byKey[k];
+      if (id) { reused++; if (r.lead && !songs[id].lead) songs[id].lead = clean_(r.lead, 60); }
+      else {
+        id = newId_('s'); byKey[k] = id; added++;
+        songs[id] = { t, a, lead: clean_(r.lead, 60), act: clean_(r.act, 10), src: 'setlist', byName: 'Ralf', at: Date.now() };
+        Object.keys(songs[id]).forEach(x => { if (songs[id][x] === '') delete songs[id][x]; });
+      }
+      layout.pool = layout.pool.filter(x => x !== id); layout.wait = layout.wait.filter(x => x !== id);
+      st.ids.push(id);
+    });
+    sets.forEach(s => {
+      // Setnamen eindeutig halten
+      let nm = s.name, i = 2; while (layout.sets.some(x => x.name === nm)) nm = s.name + ' (' + (i++) + ')';
+      layout.sets.push({ name: nm, ids: s.ids });
+    });
+    writeSongs_(songs); writeLayout_(layout, songs);
+    return { added, reused, prosits, sets: sets.length };
   });
 }
 

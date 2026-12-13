@@ -1,6 +1,7 @@
 <body>
 <header>
-  <h1>Dorfbengel · Setlist 2027</h1>
+  <h1 id="bandTitle">Dorfbengel · Setlist</h1>
+  <select id="bandSel" hidden aria-label="Band wählen"></select>
   <div class="stats" id="stats"><span>Lade Daten …</span></div>
   <span class="spacer"></span>
   <span class="status" id="status" aria-live="polite"></span>
@@ -12,6 +13,8 @@
   <button id="addSet" type="button" hidden>+ Set</button>
   <button id="bpmBtn" type="button" hidden title="Fehlende BPM bei Vorschlägen automatisch suchen"></button>
   <button id="durBtn" type="button" hidden title="Fehlende Spieldauern automatisch suchen (Studioversion)"></button>
+  <button id="bandCfgBtn" type="button" hidden>Band-Einstellungen</button>
+  <button id="impBtn" type="button" hidden>Setlist einlesen</button>
   <button id="archBtn" type="button" hidden>Fremdsetlisten</button>
   <button id="memBtn" type="button" hidden>Musiker</button>
   </span>
@@ -105,6 +108,25 @@
   </div>
   <div class="row" id="sendNext" hidden><span class="status" id="sendHint"></span><span class="spacer"></span><a class="btnlink primary" id="sendLink" href="#" target="_blank" rel="noopener"></a></div>
 </dialog>
+<dialog id="bandNewDlg">
+  <form method="dialog" id="bandNewForm">
+    <h3>Neue Band anlegen</h3>
+    <p class="dlgnote">Die Band bekommt eigene Tabellenblätter in deiner Google-Tabelle (Songs, Ablauf, Stimmen, Musiker). Fremdsetlisten-Archiv und Einstellungen bleiben gemeinsam.</p>
+    <label for="bandName">Bandname</label><input id="bandName" required maxlength="40" placeholder="z. B. Surprise">
+    <div class="row"><span class="status" id="bandMsg"></span><span class="spacer"></span><button type="button" id="bandNewCancel">Abbrechen</button><button type="submit" class="primary">Anlegen</button></div>
+  </form>
+</dialog>
+<dialog id="bandCfgDlg">
+  <form method="dialog" id="bandCfgForm">
+    <h3>Band-Einstellungen</h3>
+    <label for="cfgName">Bandname (erscheint im Titel und auf der PDF)</label><input id="cfgName" maxlength="40">
+    <label class="chk" style="margin-top:12px"><input type="checkbox" id="cfgProsit"> Prosit-Zeilen verwenden</label>
+    <label for="cfgPrositMin">Dauer eines Prosit (Minuten)</label><input id="cfgPrositMin" inputmode="decimal" placeholder="1,5">
+    <label for="cfgMail">Mail-Verteiler dieser Band (Adressen mit Komma trennen)</label><input id="cfgMail" placeholder="name@beispiel.de, …">
+    <label for="cfgView">Ansichts-Link dieser Band (nur ansehen, ohne Abstimmen)</label><input id="cfgView" readonly>
+    <div class="row"><span class="status" id="cfgMsg"></span><span class="spacer"></span><button type="button" id="cfgCancel">Abbrechen</button><button type="submit" class="primary">Speichern</button></div>
+  </form>
+</dialog>
 <dialog id="memDlg" class="wide">
   <h3>Musiker &amp; persönliche Links <small class="muted">nur für dich sichtbar</small></h3>
   <p class="dlgnote">Jeder Musiker bekommt einen eigenen Link. Damit kann er auf allen Geräten (Handy, Tablet, PC) vorschlagen und abstimmen – überall mit denselben Vorschlägen und Stimmen. Wer den Link hat, gilt als diese Person: nicht weitergeben.</p>
@@ -123,13 +145,18 @@
   </form>
 </dialog>
 <dialog id="archDlg" class="wide">
-  <h3>Fremdsetlisten <small class="muted">nur für dich sichtbar</small></h3>
+  <h3>Setlist einlesen &amp; Fremdsetlisten <small class="muted">nur für dich sichtbar</small></h3>
   <div class="tabs" role="tablist">
     <button type="button" role="tab" id="tabNew" aria-selected="true">Neu einlesen</button>
     <button type="button" role="tab" id="tabArch" aria-selected="false">Archiv</button>
   </div>
   <section id="paneNew">
-    <div class="grid2">
+    <div class="target" role="radiogroup" aria-label="Ziel">
+      <label class="chk"><input type="radio" name="imTarget" value="band" checked> Als Setlist der Band <b class="imBandName"></b> übernehmen</label>
+      <label class="chk"><input type="radio" name="imTarget" value="arch"> Fremdsetliste ins Archiv</label>
+    </div>
+    <p class="dlgnote" id="imBandHint">Überschriften wie „Set 1“, „Runde 2“ oder „Pause“ trennen die Sets, „Prosit“-Zeilen werden zu Prosit, Sängernamen am Zeilenanfang werden als Lead erkannt. Vor dem Übernehmen prüfst du alles in der Liste. Die Sets werden hinter die bestehenden Sets der Band angehängt.</p>
+    <div class="grid2" id="imArchFields">
       <div><label for="imBand">Band <span class="req">*</span></label><input id="imBand" placeholder="z. B. Partyband XY"></div>
       <div><label for="imAnlass">Anlass / Datum</label><input id="imAnlass" placeholder="z. B. Kerwa Kitzingen 2026"></div>
     </div>
@@ -138,9 +165,9 @@
     <textarea id="imText" rows="6" placeholder="01 Atemlos - Helene Fischer&#10;02 Major Tom - Peter Schilling"></textarea>
     <div class="row"><span class="status" id="imMsg" aria-live="polite"></span><span class="spacer"></span><button type="button" id="imParse">Erkennen</button></div>
     <div id="imReview" hidden>
-      <div class="row left"><label class="chk"><input type="checkbox" id="imAll" checked> alle</label><button type="button" id="imSwap" title="Titel und Interpret in allen Zeilen tauschen">Titel ⇄ Interpret</button><button type="button" id="imAdd">+ Zeile</button><span class="spacer"></span><span class="status" id="imCount"></span></div>
-      <div class="tblwrap"><table class="imtbl"><thead><tr><th></th><th>Titel</th><th>Interpret</th><th></th></tr></thead><tbody id="imRows"></tbody></table></div>
-      <div class="row"><label class="chk"><input type="checkbox" id="imToPool"> markierte Titel gleich in die Vorschläge übernehmen</label><span class="spacer"></span><button type="button" class="primary" id="imSave">Im Archiv speichern</button></div>
+      <div class="row left"><label class="chk"><input type="checkbox" id="imAll" checked> alle</label><button type="button" id="imSwap" title="Titel und Interpret in allen Zeilen tauschen">Titel ⇄ Interpret</button><button type="button" id="imLeadBtn" title="Bei Zeilen ohne Lead: erstes Wort des Titels als Sänger übernehmen">1. Wort → Lead</button><button type="button" id="imAdd">+ Zeile</button><span class="spacer"></span><span class="status" id="imCount"></span></div>
+      <div class="tblwrap"><table class="imtbl"><thead id="imHead"></thead><tbody id="imRows"></tbody></table></div>
+      <div class="row"><label class="chk" id="imToPoolWrap"><input type="checkbox" id="imToPool"> markierte Titel gleich in die Vorschläge übernehmen</label><span class="spacer"></span><button type="button" class="primary" id="imSave">Im Archiv speichern</button></div>
     </div>
   </section>
   <section id="paneArch" hidden><div id="archList"></div></section>
