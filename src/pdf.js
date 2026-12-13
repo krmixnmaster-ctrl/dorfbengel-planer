@@ -1,5 +1,5 @@
 const pdfSafe=t=>String(t||"").replace(/[–—]/g,"-").replace(/[„“”]/g,'"').replace(/[‚‘’]/g,"'").replace(/×/g,"x");
-function sheetRows(){return layout.sets.map(st=>({name:st.name,rows:st.ids.map(id=>isProsit(id)?{prosit:true}:{t:(songs[id]||{}).t||"",lead:(songs[id]||{}).lead||""})}));}
+function sheetRows(){return layout.sets.map(st=>({name:st.name,dur:setDuration(st.ids),rows:st.ids.map(id=>isProsit(id)?{prosit:true}:{t:(songs[id]||{}).t||"",lead:(songs[id]||{}).lead||""})}));}
 function sheetLayout(measure){
   // Tabelle: Spalten = Runden, alle Zeilen und Spalten mit Linien
   const W=297,H=210,M=5,PAD=1.5,sets=sheetRows(),n=Math.max(1,sets.length);
@@ -15,6 +15,8 @@ function sheetLayout(measure){
   sets.forEach((st,i)=>{
     const x0=M+i*colW+PAD;
     items.push({text:st.name.toUpperCase(),x:x0,y:M+headH/2+headPt*PT*0.35,size:headPt,bold:true,align:"left",color:"#444444"});
+    if(st.dur&&st.dur.sec>0){const dt="ca. "+fmtTotal(st.dur.sec)+(st.dur.open?" (+"+st.dur.open+" offen)":"");
+      items.push({text:dt,x:x0+inner,y:M+headH/2+headPt*PT*0.35,size:8,bold:false,align:"right",color:"#666666"});}
     st.rows.forEach((r,k)=>{
       const yBase=M+headH+k*lineH+lineH*0.5+fs*PT*0.35;
       if(r.prosit){let sz=fs;const w=measure("EIN PROSIT",sz,true);if(w>inner)sz*=inner/w;
