@@ -409,7 +409,7 @@ function sheetLayout(measure){
   sets.forEach((st,i)=>{
     const x0=M+i*colW+PAD;
     items.push({text:st.name.toUpperCase(),x:x0,y:M+headH/2+headPt*PT*0.35,size:headPt,bold:true,align:"left",color:"#444444"});
-    if(st.dur&&st.dur.sec>0){const dt="ca. "+fmtTotal(st.dur.sec)+(st.dur.open?" (+"+st.dur.open+" offen)":"");
+    if(st.dur&&st.dur.sec>0){const dt="ca. "+fmtTotal(st.dur.sec);
       items.push({text:dt,x:x0+inner,y:M+headH/2+headPt*PT*0.35,size:8,bold:false,align:"right",color:"#666666"});}
     st.rows.forEach((r,k)=>{
       const yBase=M+headH+k*lineH+lineH*0.5+fs*PT*0.35;
