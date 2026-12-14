@@ -638,7 +638,7 @@ function parseAny(text){
 function renderImRows(){
   const bm=imMode()==="band";
   $("#imHead").innerHTML=bm?"<tr><th></th><th>Set</th><th>Titel</th><th>Interpret</th><th>Lead</th><th></th></tr>":"<tr><th></th><th>Titel</th><th>Interpret</th><th></th></tr>";
-  $("#imRows").innerHTML=imRows.map((r,i)=>`<tr class="${r.prosit?"pr":""}"><td class="c"><input type="checkbox" data-im-on="${i}" ${r.on?"checked":""} aria-label="Zeile ${i+1} übernehmen"></td>${bm?`<td class="set"><input type="text" data-im-set="${i}" value="${esc(r.set||"")}" aria-label="Set"></td>`:""}<td><input type="text" data-im-t="${i}" value="${esc(r.t)}" aria-label="Titel"${r.prosit?" readonly":""}>${bm&&r.medley&&r.medley.length?`<details class="immed"><summary>Medley · ${r.medley.length} Titel</summary><ol>${r.medley.map(m=>`<li>${esc(m)}</li>`).join("")}</ol><button type="button" class="mini" data-im-split="${i}">In Einzelsongs auflösen</button></details>`:""}${bm&&r.note?`<div class="imnote">${esc(r.note)}</div>`:""}</td><td><input type="text" data-im-a="${i}" value="${esc(r.a)}" aria-label="Interpret"${r.prosit?" readonly":""}></td>${bm?`<td><input type="text" data-im-lead="${i}" value="${esc(r.lead||"")}" aria-label="Lead"${r.prosit?" readonly":""}></td>`:""}<td class="c"><button type="button" class="mini" data-im-del="${i}" aria-label="Zeile entfernen">✕</button></td></tr>`).join("");
+  $("#imRows").innerHTML=imRows.map((r,i)=>`<tr class="${r.prosit?"pr":""}"><td class="c"><input type="checkbox" data-im-on="${i}" ${r.on?"checked":""} aria-label="Zeile ${i+1} übernehmen"></td>${bm?`<td class="set"><input type="text" data-im-set="${i}" value="${esc(r.set||"")}" aria-label="Set"></td>`:""}<td><input type="text" data-im-t="${i}" value="${esc(r.t)}" aria-label="Titel"${r.prosit?" readonly":""}>${bm&&r.medley&&r.medley.length?`<details class="immed"><summary>Medley · ${r.medley.length} Titel</summary><ol>${r.medley.map(m=>`<li>${esc(m)}</li>`).join("")}</ol><button type="button" class="mini" data-im-split="${i}">In Einzelsongs auflösen</button></details>`:""}</td><td><input type="text" data-im-a="${i}" value="${esc(r.a)}" aria-label="Interpret"${r.prosit?" readonly":""}></td>${bm?`<td><input type="text" data-im-lead="${i}" value="${esc(r.lead||"")}" aria-label="Lead"${r.prosit?" readonly":""}></td>`:""}<td class="c"><button type="button" class="mini" data-im-del="${i}" aria-label="Zeile entfernen">✕</button></td></tr>`).join("");
   $("#imCount").textContent=imRows.filter(r=>r.on).length+" von "+imRows.length+" markiert";
   $("#imReview").hidden=imRows.length===0;
 }
@@ -669,7 +669,7 @@ $("#imParse").onclick=async()=>{
 };
 $("#imSave").onclick=async()=>{
   if(imMode()==="band"){
-    const rows=imRows.filter(r=>r.on&&(r.prosit||r.t.trim())).map(r=>({set:(r.set||"Set 1").trim(),prosit:!!r.prosit,t:r.t.trim(),a:(r.a||"").trim(),lead:(r.lead||"").trim(),act:r.act||"",medley:r.medley||[],note:r.note||""}));
+    const rows=imRows.filter(r=>r.on&&(r.prosit||r.t.trim())).map(r=>({set:(r.set||"Set 1").trim(),prosit:!!r.prosit,t:r.t.trim(),a:(r.a||"").trim(),lead:(r.lead||"").trim(),act:r.act||"",medley:r.medley||[],note:""}));
     if(!rows.length) return;
     const b=$("#imSave");b.disabled=true;$("#imMsg").textContent="Übernehme in "+band.name+" …";
     try{const r=await api("importSetlist",ADMIN_KEY,bandId,rows);
@@ -820,7 +820,7 @@ $("#dupGo").onclick=async()=>{
     await api("saveLayout",ADMIN_KEY,bandId,JSON.parse(JSON.stringify(layout)));
     const used=new Set([...layout.sets.flatMap(s=>s.ids),...layout.wait,...layout.pool]);
     const orphans=[...new Set(dupList.map(d=>d.o.id))].filter(id=>!used.has(id));
-    for(const d of dupList){const k=songs[d.k.id],x=songs[d.o.id];if(d.k.id===d.o.id||!k||!x)continue;const patch={};["a","lead","dur","bpm","note"].forEach(f=>{if(!k[f]&&x[f])patch[f]=x[f];});if(!(k.medley&&k.medley.length)&&x.medley&&x.medley.length)patch.medley=x.medley;if(Object.keys(patch).length){await api("saveSong",ADMIN_KEY,bandId,d.k.id,patch);Object.assign(k,patch);}}
+    for(const d of dupList){const k=songs[d.k.id],x=songs[d.o.id];if(d.k.id===d.o.id||!k||!x)continue;const patch={};["a","lead","dur","bpm"].forEach(f=>{if(!k[f]&&x[f])patch[f]=x[f];});if(!(k.medley&&k.medley.length)&&x.medley&&x.medley.length)patch.medley=x.medley;if(Object.keys(patch).length){await api("saveSong",ADMIN_KEY,bandId,d.k.id,patch);Object.assign(k,patch);}}
     let n=0;for(const id of orphans){$("#dupMsg").textContent=`Räume auf ${++n}/${orphans.length} …`;await api("deleteSong",ADMIN_KEY,bandId,id);}
     $("#dupDlg").close();await load(true);
     setStatus(`${dupList.length} doppelte Einträge entfernt`+(emptied.length?` · leere Sets entfernt: ${emptied.join(", ")}`:""));
