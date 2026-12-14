@@ -766,7 +766,7 @@ $("#memRows").addEventListener("click",async e=>{
 
 // ---------- Admin: Bands ----------
 function renderBandSel(){
-  const sel=$("#bandSel"); sel.hidden=!isAdmin||apiOld; $("#bandCfgBtn").hidden=!isAdmin||apiOld;
+  const sel=$("#bandSel"); sel.hidden=!isAdmin||apiOld; $("#bandCfgBtn").hidden=!isAdmin||apiOld; $("#dupBtn").hidden=!isAdmin||apiOld;
   if(!isAdmin) return;
   sel.innerHTML=bands.map(b=>`<option value="${esc(b.id)}"${b.id===bandId?" selected":""}>${esc(b.name)}</option>`).join("")+'<option value="__new">+ Neue Band …</option>';
 }
@@ -792,6 +792,41 @@ $("#bandCfgBtn").onclick=()=>{
   $("#cfgMail").value=mailTo||""; $("#cfgView").value=APP_URL+"?b="+band.id; $("#cfgMsg").textContent=""; $("#bandCfgDlg").showModal();
 };
 $("#cfgCancel").onclick=()=>$("#bandCfgDlg").close();
+// ---------- Admin: doppelte Einträge entfernen ----------
+function dupKey(id){const x=songs[id];if(!x)return "";const n=v=>String(v||"").toLowerCase().replace(/\([^)]*\)/g,"").replace(/[^a-z0-9äöüß]+/g,"");return n(x.t);}
+function sameSong(a,b){if(a===b)return true;const x=songs[a],y=songs[b];if(!x||!y||dupKey(a)!==dupKey(b))return false;const n=v=>String(v||"").toLowerCase().replace(/[^a-z0-9äöüß]+/g,"");return !n(x.a)||!n(y.a)||n(x.a)===n(y.a);}
+function findDups(){
+  const occ=[];layout.sets.forEach((st,si)=>st.ids.forEach((id,pi)=>{if(!isProsit(id))occ.push({id,where:st.name,area:"set",si,pi});}));
+  layout.wait.forEach((id,pi)=>occ.push({id,where:"Wartebereich",area:"wait",pi}));layout.pool.forEach((id,pi)=>occ.push({id,where:"Vorschläge",area:"pool",pi}));
+  const kept=[],dups=[];
+  occ.forEach(o=>{if(!songs[o.id])return;const k=kept.find(x=>sameSong(x.id,o.id));if(k)dups.push({o,k});else kept.push(o);});
+  return dups;
+}
+let dupList=[];
+$("#dupBtn").onclick=()=>{if(!isAdmin||!layout)return;dupList=findDups();
+  $("#dupRows").innerHTML=dupList.length?dupList.map(d=>`<tr><td>${esc(songs[d.o.id].t)}${songs[d.o.id].a?` <small class="muted">${esc(songs[d.o.id].a)}</small>`:""}</td><td>${esc(d.k.where)}</td><td>${esc(d.o.where)}</td></tr>`).join(""):'<tr><td colspan="3" class="dlgnote">Keine doppelten Einträge gefunden.</td></tr>';
+  $("#dupGo").hidden=!dupList.length;$("#dupMsg").textContent=dupList.length?dupList.length+" doppelte Einträge":"";$("#dupDlg").showModal();};
+$("#dupCancel").onclick=()=>$("#dupDlg").close();
+$("#dupGo").onclick=async()=>{
+  if(!dupList.length)return;const b=$("#dupGo");b.disabled=true;$("#dupMsg").textContent="Entferne …";
+  const drop={set:{},wait:{},pool:{}};dupList.forEach(d=>{const key=d.o.area==="set"?d.o.si+":"+d.o.pi:d.o.pi;drop[d.o.area][key]=1;});
+  const before=layout.sets.map(st=>st.ids.some(x=>!isProsit(x)));
+  layout.sets.forEach((st,si)=>{st.ids=st.ids.filter((id,pi)=>!drop.set[si+":"+pi]);});
+  const emptied=layout.sets.filter((st,si)=>before[si]&&!st.ids.some(x=>!isProsit(x))).map(st=>st.name);
+  layout.sets=layout.sets.filter((st,si)=>!(before[si]&&!st.ids.some(x=>!isProsit(x))));
+  if(!layout.sets.length)layout.sets=[{name:"Set 1",ids:[]}];
+  layout.wait=layout.wait.filter((id,pi)=>!drop.wait[pi]);layout.pool=layout.pool.filter((id,pi)=>!drop.pool[pi]);
+  try{
+    await api("saveLayout",ADMIN_KEY,bandId,JSON.parse(JSON.stringify(layout)));
+    const used=new Set([...layout.sets.flatMap(s=>s.ids),...layout.wait,...layout.pool]);
+    const orphans=[...new Set(dupList.map(d=>d.o.id))].filter(id=>!used.has(id));
+    for(const d of dupList){const k=songs[d.k.id],x=songs[d.o.id];if(d.k.id===d.o.id||!k||!x)continue;const patch={};["a","lead","dur","bpm","note"].forEach(f=>{if(!k[f]&&x[f])patch[f]=x[f];});if(!(k.medley&&k.medley.length)&&x.medley&&x.medley.length)patch.medley=x.medley;if(Object.keys(patch).length){await api("saveSong",ADMIN_KEY,bandId,d.k.id,patch);Object.assign(k,patch);}}
+    let n=0;for(const id of orphans){$("#dupMsg").textContent=`Räume auf ${++n}/${orphans.length} …`;await api("deleteSong",ADMIN_KEY,bandId,id);}
+    $("#dupDlg").close();await load(true);
+    setStatus(`${dupList.length} doppelte Einträge entfernt`+(emptied.length?` · leere Sets entfernt: ${emptied.join(", ")}`:""));
+  }catch(err){$("#dupMsg").textContent="Fehler: "+err.message;await load(true);}
+  finally{b.disabled=false;}
+};
 function noteIds(){return Object.keys(songs).filter(id=>songs[id].note);}
 function updNotesBtn(){const n=noteIds().length,b=$("#cfgNotesDel");b.dataset.c="";b.disabled=!n;b.textContent=n?`Alle Notizen dieser Band löschen (${n})`:"Keine Notizen vorhanden";}
 $("#bandCfgBtn").addEventListener("click",updNotesBtn);
