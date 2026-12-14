@@ -84,6 +84,16 @@ function poolIds(){
   const extra=Object.keys(songs).filter(id=>!placed.has(id)).sort((a,b)=>(Number(songs[b].at)||0)-(Number(songs[a].at)||0));
   return [...extra,...layout.pool.filter(id=>songs[id]||isProsit(id))];
 }
+// Herkunft "aus <eigene Band>" aus früheren Übernahmen still entfernen
+let originCleaning=false;
+async function cleanBandOrigins(){
+  if(!isAdmin||!canWrite||originCleaning||!bands) return;
+  const names=bands.map(b=>"aus "+String(b.name||"").toLowerCase());
+  const ids=Object.keys(songs).filter(id=>songs[id]&&names.includes(String(songs[id].origin||"").trim().toLowerCase()));
+  if(!ids.length) return; originCleaning=true; const bid=bandId;
+  try{for(const id of ids){if(bandId!==bid)break;await api("saveSong",ADMIN_KEY,bid,id,{origin:""});if(songs[id])delete songs[id].origin;}render();}
+  catch(e){}finally{originCleaning=false;}
+}
 // ---------- Admin: bandübergreifende Suche in den Vorschlägen ----------
 let xCache=null,xLoading=null;
 const xNorm=v=>String(v||"").toLowerCase().replace(/\([^)]*\)/g,"").replace(/[^a-z0-9äöüß]+/g,"");
@@ -112,7 +122,7 @@ document.addEventListener("click",async e=>{
   const b=e.target.closest("[data-xadd]"); if(!b||!xCache) return;
   const h=xCache[+b.dataset.xadd]; if(!h) return; const x=h.s;
   if(haveHere(x)){setStatus(`„${x.t}“ ist schon in ${band.name}`);return;}
-  const song={t:x.t,origin:"aus "+h.band};
+  const song={t:x.t};
   ["a","dur","bpm","bpmSrc"].forEach(f=>{if(x[f])song[f]=x[f];});
   if(x.medley&&x.medley.length) song.medley=x.medley.map(m=>String(m).replace(/\s*\([^)]*\)\s*$/,""));
   b.disabled=true;b.textContent="…";
@@ -224,6 +234,7 @@ function apply(d){
   bands=d.bands||[];
   $("#bandTitle").textContent=band.name+" · Setlist"; document.title=band.name+" Setlist-Planer";
   renderBandSel();
+  cleanBandOrigins();
   $("#addSong").hidden=!canWrite;$("#addSet").hidden=!canWrite;$("#archBtn").hidden=!isAdmin;$("#impBtn").hidden=!canWrite;$("#memBtn").hidden=!isAdmin;$("#suggBtn").hidden=!canContribute;updBpmBtn();
   $("#meBtn").hidden=!me.name; $("#meBtn").textContent="👤 "+me.name;
   document.body.classList.toggle("admin",isAdmin); $("#moreBtn").hidden=!isAdmin;
