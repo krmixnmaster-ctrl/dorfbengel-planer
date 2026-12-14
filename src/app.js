@@ -792,6 +792,18 @@ $("#bandCfgBtn").onclick=()=>{
   $("#cfgMail").value=mailTo||""; $("#cfgView").value=APP_URL+"?b="+band.id; $("#cfgMsg").textContent=""; $("#bandCfgDlg").showModal();
 };
 $("#cfgCancel").onclick=()=>$("#bandCfgDlg").close();
+function noteIds(){return Object.keys(songs).filter(id=>songs[id].note);}
+function updNotesBtn(){const n=noteIds().length,b=$("#cfgNotesDel");b.dataset.c="";b.disabled=!n;b.textContent=n?`Alle Notizen dieser Band löschen (${n})`:"Keine Notizen vorhanden";}
+$("#bandCfgBtn").addEventListener("click",updNotesBtn);
+$("#cfgNotesDel").onclick=async()=>{
+  const b=$("#cfgNotesDel"),ids=noteIds(); if(!ids.length) return;
+  if(b.dataset.c!=="1"){b.dataset.c="1";b.textContent=`Wirklich ${ids.length} Notizen löschen?`;setTimeout(()=>{if(b.dataset.c==="1")updNotesBtn();},5000);return;}
+  b.dataset.c="2";b.disabled=true;let done=0;
+  try{for(const id of ids){$("#cfgMsg").textContent=`Lösche Notizen ${++done}/${ids.length} …`;await api("saveSong",ADMIN_KEY,bandId,id,{note:""});songs[id].note="";}
+    $("#cfgMsg").textContent=`${ids.length} Notizen gelöscht`;await load(true);}
+  catch(err){$("#cfgMsg").textContent="Fehler nach "+(done-1)+" Notizen: "+err.message+" – bitte erneut klicken";}
+  finally{updNotesBtn();}
+};
 $("#bandCfgForm").addEventListener("submit",async e=>{
   e.preventDefault();
   const min=parseFloat(String($("#cfgPrositMin").value).replace(",","."));
