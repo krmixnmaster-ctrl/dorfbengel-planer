@@ -74,6 +74,41 @@ function poolIds(){
   const extra=Object.keys(songs).filter(id=>!placed.has(id)).sort((a,b)=>(Number(songs[b].at)||0)-(Number(songs[a].at)||0));
   return [...extra,...layout.pool.filter(id=>songs[id]||isProsit(id))];
 }
+// ---------- Admin: bandübergreifende Suche in den Vorschlägen ----------
+let xCache=null,xLoading=null;
+const xNorm=v=>String(v||"").toLowerCase().replace(/\([^)]*\)/g,"").replace(/[^a-z0-9äöüß]+/g,"");
+async function loadOtherBands(){
+  if(xCache||xLoading) return xLoading;
+  xLoading=(async()=>{const out=[];
+    for(const b of bands.filter(b=>b.id!==bandId)){
+      try{const raw=await api("getData",ADMIN_KEY,"",b.id);const d=typeof raw==="string"?JSON.parse(raw):raw;
+        Object.keys(d.songs||{}).forEach(id=>{const x=d.songs[id];if(x&&x.t)out.push({band:b.name,bandId:b.id,id,s:x});});}catch(e){}
+    }
+    xCache=out;xLoading=null;render();})();
+  return xLoading;
+}
+function haveHere(x){return Object.values(songs).some(y=>y&&xNorm(y.t)===xNorm(x.t)&&(!xNorm(y.a)||!xNorm(x.a)||xNorm(y.a)===xNorm(x.a)));}
+function renderXband(){
+  const el=$("#xband"); if(!el) return;
+  if(!isAdmin||!canWrite||query.length<2||!bands||bands.length<2){el.hidden=true;el.innerHTML="";return;}
+  el.hidden=false;
+  if(!xCache){el.innerHTML=`<h4>Aus anderen Bands</h4><div class="xmsg">Suche in den anderen Bands …</div>`;loadOtherBands();return;}
+  const seen={},hits=xCache.filter(h=>{const k=xNorm(h.s.t)+"|"+xNorm(h.s.a);const hay=(h.s.t+" "+(h.s.a||"")+" "+(h.s.medley||[]).join(" ")).toLowerCase();if(!hay.includes(query))return false;if(seen[k]){seen[k].bands.push(h.band);return false;}h.bands=[h.band];seen[k]=h;return true;}).slice(0,25);
+  el.innerHTML=`<h4>Aus anderen Bands</h4>`+(hits.length?hits.map((h,i)=>{const x=h.s,here=haveHere(x);
+    const info=[x.a?esc(x.a):"",x.dur?esc(x.dur):"",x.bpm?esc(x.bpm)+" BPM":"",x.medley&&x.medley.length?"Medley · "+x.medley.length+" Titel":""].filter(Boolean).join(" · ");
+    return `<div class="xb"><div class="xt"><b>${esc(x.t)}</b><small>${h.bands.map(n=>`<span class="bn">${esc(n)}</span>`).join("")}${info}</small></div>${here?`<small>schon in ${esc(band.name)}</small>`:`<button type="button" class="mini" data-xadd="${xCache.indexOf(h)}">+ übernehmen</button>`}</div>`;}).join(""):`<div class="xmsg">Kein Treffer in anderen Bands.</div>`);
+}
+document.addEventListener("click",async e=>{
+  const b=e.target.closest("[data-xadd]"); if(!b||!xCache) return;
+  const h=xCache[+b.dataset.xadd]; if(!h) return; const x=h.s;
+  if(haveHere(x)){setStatus(`„${x.t}“ ist schon in ${band.name}`);return;}
+  const song={t:x.t,origin:"aus "+h.band};
+  ["a","dur","bpm","bpmSrc"].forEach(f=>{if(x[f])song[f]=x[f];});
+  if(x.medley&&x.medley.length) song.medley=x.medley.map(m=>String(m).replace(/\s*\([^)]*\)\s*$/,""));
+  b.disabled=true;b.textContent="…";
+  try{const id=uid("s");await api("saveSong",ADMIN_KEY,bandId,id,song);setStatus(`„${x.t}“ aus ${h.band} in die Vorschläge übernommen`);await load(true);}
+  catch(err){setStatus("Nicht übernommen: "+err.message,true);b.disabled=false;b.textContent="+ übernehmen";}
+});
 function render(){
   if(!layout) return;
   sortables.forEach(s=>s.destroy()); sortables=[];
@@ -81,6 +116,7 @@ function render(){
   $("#pool").innerHTML=pids.map(id=>{const h=cardHTML(id,undefined,false,true);return matches(id)?h:h.replace('class="card','hidden class="card');}).join("");
   $("#pool").classList.toggle("empty",pids.length===0);
   $("#poolCount").textContent=songCount(pids)+" Songs";
+  renderXband();
   const nNew=pids.filter(id=>isNew(songs[id])).length;
   $("#newCount").textContent=nNew===1?"1 neuer Vorschlag":nNew+" neue Vorschläge";$("#newCount").classList.toggle("show",nNew>0);
   let total=0,proz=0,allSec=0,allOpen=0;
@@ -771,7 +807,7 @@ function renderBandSel(){
   sel.innerHTML=bands.map(b=>`<option value="${esc(b.id)}"${b.id===bandId?" selected":""}>${esc(b.name)}</option>`).join("")+'<option value="__new">+ Neue Band …</option>';
 }
 async function switchBand(id){
-  if(id===bandId) return; bandId=id; lsSet("db_band",id); activeTab="pool";
+  if(id===bandId) return; bandId=id; lsSet("db_band",id); activeTab="pool"; xCache=null;
   layout=null; songs={}; $("#sets").innerHTML=""; $("#pool").innerHTML=""; $("#wait").innerHTML="";
   setStatus("Lade "+((bands.find(b=>b.id===id)||{}).name||"Band")+" …"); await load(true);
 }
